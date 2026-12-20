@@ -1,0 +1,56 @@
+[package]
+name = "window-management-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSGraphics",
+  "NSRunningApplication",
+  "NSScreen",
+  "libc",
+] }
+objc2-application-services = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "HIServices",
+  "AXError",
+  "AXUIElement",
+  "AXValue",
+  "libc",
+] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CFCGTypes",
+  "CFArray",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CGGeometry",
+  "CGWindow",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSEnumerator",
+  "NSValue",
+] }
+window-management.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "NSApplication",
+  "NSResponder",
+  "NSWindow",
+  "objc2-core-foundation",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSRunLoop"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }

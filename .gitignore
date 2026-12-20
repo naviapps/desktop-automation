@@ -1,0 +1,15 @@
+.DS_Store
+.envrc
+.env
+.env.*
+!.env.example
+DerivedData/
+xcuserdata/
+*.xcresult
+*.log
+
+/target/
+/.deps/
+/.native-build/
+/fixtures/acceptance/actions/windows/host/target/
+/fixtures/acceptance/actions/windows/target-app/target/

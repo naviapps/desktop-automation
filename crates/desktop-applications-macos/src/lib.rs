@@ -1,0 +1,322 @@
+//! AppKit application discovery, opening, identity, observation and control.
+#![cfg(target_os = "macos")]
+
+use desktop_applications::{
+    ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
+    select_display_name,
+};
+use objc2::rc::{Retained, autoreleasepool};
+pub use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSImage, NSRunningApplication, NSWorkspace,
+    NSWorkspaceOpenConfiguration,
+};
+use objc2_foundation::{NSArray, NSRange, NSString};
+pub use objc2_foundation::{NSNotificationCenter, NSURL};
+use std::ptr::NonNull;
+
+pub mod bundle_metadata;
+mod control;
+mod events;
+mod instance;
+mod opening;
+mod opening_request;
+mod resources;
+mod running_changes;
+#[cfg(test)]
+mod tests;
+
+pub use control::{
+    ApplicationControl, ApplicationControlError, activate_current_application,
+    control_running_application,
+};
+pub use events::{
+    ApplicationEventSubscription, observe_application_events, observe_resource_changes,
+};
+pub use instance::RunningApplicationInstance;
+pub use opening::{
+    ApplicationOpeningError, ApplicationOpeningSource, ApplicationOpeningTarget,
+    DEFAULT_APPLICATION_SEARCH_DIRECTORIES, ResolvedApplicationOpening,
+    installed_application_url_by_name, request_application_opening, resolve_application_opening,
+};
+pub use opening_request::ApplicationOpeningRequest;
+pub use resources::ApplicationResources;
+pub use running_changes::RunningApplicationChanges;
+
+/// Returns the current application's snapshot if it has a live process.
+pub fn current_application() -> Option<ApplicationSnapshot> {
+    live_snapshot(&current_running_application())
+}
+
+/// Returns a live application snapshot for the given positive process identifier.
+pub fn running_application(pid: i32) -> Option<ApplicationSnapshot> {
+    let application = running_application_for_process_identifier(pid)?;
+    let value = live_snapshot(&application)?;
+    (value.identity.process_id == u32::try_from(pid).ok()?).then_some(value)
+}
+
+/// Returns live application snapshots in the supplied workspace's order.
+pub fn running_applications(
+    workspace: &NSWorkspace,
+    activation_policy: Option<NSApplicationActivationPolicy>,
+) -> Vec<ApplicationSnapshot> {
+    let mut applications = native_running_applications(workspace);
+    if let Some(policy) = activation_policy {
+        applications.retain(|application| application.activationPolicy() == policy);
+    }
+    applications
+        .iter()
+        .filter_map(|application| live_snapshot(application))
+        .collect()
+}
+
+/// The recorded text needed to offer a running application for selection.
+pub struct RegularApplicationLabel {
+    pub bundle_identifier: String,
+    pub display_name: String,
+}
+
+/// Returns regular applications with both labels in workspace order.
+pub fn regular_application_labels(workspace: &NSWorkspace) -> Vec<RegularApplicationLabel> {
+    regular_labels(&native_running_applications(workspace))
+}
+
+fn regular_labels(applications: &[Retained<NSRunningApplication>]) -> Vec<RegularApplicationLabel> {
+    applications
+        .iter()
+        .filter_map(|application| {
+            autoreleasepool(|_| {
+                if application.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                    return None;
+                }
+                let identifier = application.bundleIdentifier()?;
+                let name = application.localizedName()?;
+                is_live(application).then(|| RegularApplicationLabel {
+                    bundle_identifier: copy_string(&identifier),
+                    display_name: copy_string(&name),
+                })
+            })
+        })
+        .collect()
+}
+
+/// Returns live application snapshots matching the normalized bundle identifier.
+pub fn running_applications_with_bundle_identifier(
+    bundle_identifier: &str,
+) -> Vec<ApplicationSnapshot> {
+    autoreleasepool(|_| {
+        matching_running_applications(bundle_identifier, bundle_candidates)
+            .filter_map(|application| live_snapshot(&application))
+            .collect()
+    })
+}
+
+/// Returns the first usable recorded name whose UTF-8 length fits the limit.
+pub fn running_display_name_with_bundle_identifier(
+    bundle_identifier: &str,
+    maximum_bytes: usize,
+) -> Option<String> {
+    autoreleasepool(|_| {
+        let applications = matching_running_applications(bundle_identifier, bundle_candidates);
+        first_usable_running_display_name(
+            applications.map(|application| recorded_display_name(&application)),
+            maximum_bytes,
+        )
+    })
+}
+
+/// Returns a snapshot of the supplied workspace's live frontmost application.
+pub fn frontmost_application(workspace: &NSWorkspace) -> Option<ApplicationSnapshot> {
+    let application = frontmost_running_application(workspace)?;
+    live_snapshot(&application)
+}
+
+/// Returns the live frontmost application's recorded bundle identifier.
+pub fn frontmost_application_bundle_identifier(workspace: &NSWorkspace) -> Option<String> {
+    autoreleasepool(|_| {
+        let application = frontmost_running_application(workspace)?;
+        if !is_live(&application) {
+            return None;
+        }
+        application.bundleIdentifier().as_deref().map(copy_string)
+    })
+}
+
+/// Returns the preferred registered installation from the supplied workspace.
+pub fn installed_application_url(
+    workspace: &NSWorkspace,
+    bundle_identifier: &str,
+) -> Option<Retained<NSURL>> {
+    autoreleasepool(|_| {
+        let identifier = normalized_bundle_identifier(bundle_identifier)?;
+        workspace.URLForApplicationWithBundleIdentifier(&identifier)
+    })
+}
+
+/// Returns registered installations in the supplied workspace's order.
+pub fn installed_application_urls(
+    workspace: &NSWorkspace,
+    bundle_identifier: &str,
+) -> Vec<Retained<NSURL>> {
+    autoreleasepool(|_| {
+        let Some(identifier) = normalized_bundle_identifier(bundle_identifier) else {
+            return Vec::new();
+        };
+        workspace
+            .URLsForApplicationsWithBundleIdentifier(&identifier)
+            .to_vec()
+    })
+}
+
+/// Retrieves the current AppKit application for callers that retain native identity.
+pub fn current_running_application() -> Retained<NSRunningApplication> {
+    autoreleasepool(|_| NSRunningApplication::currentApplication())
+}
+
+/// Retrieves AppKit's process lookup result for native identity revalidation.
+pub fn running_application_for_process_identifier(
+    pid: i32,
+) -> Option<Retained<NSRunningApplication>> {
+    if pid <= 0 {
+        return None;
+    }
+    autoreleasepool(|_| NSRunningApplication::runningApplicationWithProcessIdentifier(pid))
+}
+
+/// Retrieves the supplied workspace's retained applications for native observation.
+pub fn native_running_applications(workspace: &NSWorkspace) -> Vec<Retained<NSRunningApplication>> {
+    autoreleasepool(|_| workspace.runningApplications().to_vec())
+}
+
+/// Retrieves the retained AppKit candidates for a normalized bundle identifier.
+pub fn native_running_applications_with_bundle_identifier(
+    bundle_identifier: &str,
+) -> Vec<Retained<NSRunningApplication>> {
+    autoreleasepool(|_| {
+        let Some(identifier) = normalized_bundle_identifier(bundle_identifier) else {
+            return Vec::new();
+        };
+        bundle_candidates(&identifier).to_vec()
+    })
+}
+
+/// Retrieves the retained frontmost application from the supplied workspace.
+pub fn frontmost_running_application(
+    workspace: &NSWorkspace,
+) -> Option<Retained<NSRunningApplication>> {
+    autoreleasepool(|_| workspace.frontmostApplication())
+}
+
+/// Records the supplied retained application, including terminated instances.
+pub fn snapshot(application: &NSRunningApplication) -> ApplicationSnapshot {
+    autoreleasepool(|_| {
+        let process_id = u32::try_from(application.processIdentifier()).unwrap_or(0);
+        let identifier =
+            application
+                .bundleIdentifier()
+                .as_deref()
+                .map(|identifier| ApplicationIdentifier {
+                    kind: IdentifierKind::Bundle,
+                    value: copy_string(identifier),
+                });
+        let display_name = recorded_display_name(application);
+        let terminated = application.isTerminated();
+        ApplicationSnapshot {
+            identity: ProcessIdentity {
+                process_id,
+                start_time: start_time(application),
+            },
+            identifier,
+            display_name,
+            terminated,
+        }
+    })
+}
+
+/// Returns the recorded launch token, or zero when the launch date is unavailable.
+pub fn start_time(application: &NSRunningApplication) -> u64 {
+    autoreleasepool(|_| {
+        application
+            .launchDate()
+            .map_or(0, |date| launch_token(date.timeIntervalSince1970()))
+    })
+}
+
+fn launch_token(unix_seconds: f64) -> u64 {
+    let microseconds = (unix_seconds * 1_000_000.0).round();
+    if microseconds > 0.0 && microseconds < u64::MAX as f64 {
+        microseconds as u64
+    } else {
+        0
+    }
+}
+
+fn is_live(application: &NSRunningApplication) -> bool {
+    application.processIdentifier() > 0 && !application.isTerminated()
+}
+
+fn live_snapshot(application: &NSRunningApplication) -> Option<ApplicationSnapshot> {
+    if !is_live(application) {
+        return None;
+    }
+    let value = snapshot(application);
+    (value.identity.process_id != 0 && !value.terminated).then_some(value)
+}
+
+fn normalized_bundle_identifier(identifier: &str) -> Option<Retained<NSString>> {
+    IdentifierKind::Bundle
+        .normalized_value(identifier)
+        .ok()
+        .map(NSString::from_str)
+}
+
+fn bundle_candidates(identifier: &NSString) -> Retained<NSArray<NSRunningApplication>> {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(identifier)
+}
+
+fn matching_running_applications<I: IntoIterator<Item = Retained<NSRunningApplication>>>(
+    bundle_identifier: &str,
+    lookup: impl FnOnce(&NSString) -> I,
+) -> impl Iterator<Item = Retained<NSRunningApplication>> {
+    normalized_bundle_identifier(bundle_identifier)
+        .map(|identifier| {
+            lookup(&identifier).into_iter().filter(move |application| {
+                is_live(application)
+                    && application
+                        .bundleIdentifier()
+                        .is_some_and(|actual| bundle_identifier_matches(&actual, &identifier))
+            })
+        })
+        .into_iter()
+        .flatten()
+}
+
+fn recorded_display_name(application: &NSRunningApplication) -> Option<String> {
+    application.localizedName().as_deref().map(copy_string)
+}
+
+fn first_usable_running_display_name(
+    names: impl Iterator<Item = Option<String>>,
+    maximum_bytes: usize,
+) -> Option<String> {
+    select_display_name(names.map(|name| name.filter(|name| name.len() <= maximum_bytes)))
+}
+
+fn bundle_identifier_matches(actual: &NSString, expected: &NSString) -> bool {
+    // Swift String equality uses canonical equivalence. Keep both recorded spellings intact.
+    actual.isEqualToString(expected)
+        || actual
+            .precomposedStringWithCanonicalMapping()
+            .isEqualToString(&expected.precomposedStringWithCanonicalMapping())
+}
+
+fn copy_string(value: &NSString) -> String {
+    // Copy code units so embedded NULs survive and unpaired surrogates become U+FFFD.
+    let mut units = vec![0; value.length()];
+    if units.is_empty() {
+        return String::new();
+    }
+    let range = NSRange::new(0, units.len());
+    // SAFETY: The vector has writable storage for the whole range of this immutable string.
+    unsafe { value.getCharacters_range(NonNull::from(&mut units[..]).cast(), range) };
+    String::from_utf16_lossy(&units)
+}

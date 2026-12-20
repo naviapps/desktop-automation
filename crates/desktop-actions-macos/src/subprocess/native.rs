@@ -1,0 +1,476 @@
+pub(super) mod action;
+mod child;
+mod shortcuts;
+
+use super::{Capture, Outcome, Request, Status};
+use child::Child;
+use std::{
+    io::{self, PipeReader, Read},
+    mem::MaybeUninit,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::process::ExitStatusExt,
+    },
+    process::ExitStatus,
+    ptr,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+const GRACE: Duration = Duration::from_millis(100);
+const CANCEL_EVENT: usize = 1;
+
+impl Outcome {
+    fn completed(exit: ExitStatus, capture: Capture, bytes: Vec<u8>) -> Self {
+        let mut result = if let Some(code) = exit.code() {
+            Self {
+                termination_status: Some(code),
+                ..Status::Exited.into()
+            }
+        } else if let Some(signal) = exit.signal() {
+            Self {
+                termination_status: Some(signal),
+                ..Status::Signaled.into()
+            }
+        } else {
+            return Status::ExecutionFailed.into();
+        };
+        match capture {
+            Capture::Shortcuts if exit.success() => {
+                let Some(names) = shortcuts::names(&bytes) else {
+                    return Status::InvalidOutput.into();
+                };
+                result.shortcut_names = Some(names);
+            }
+            Capture::AppleScriptError if !exit.success() => {
+                result.error_number = apple_script_number(&bytes);
+            }
+            Capture::Shortcuts | Capture::AppleScriptError | Capture::None => {}
+        }
+        result
+    }
+}
+
+fn apple_script_number(stderr: &[u8]) -> Option<i64> {
+    let suffix = std::str::from_utf8(stderr)
+        .ok()?
+        .trim_end()
+        .strip_suffix(')')?;
+    let (_, number) = suffix.rsplit_once('(')?;
+    let digits = number.strip_prefix('-').unwrap_or(number);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
+}
+
+/// Single-use control for one child process. Create a new control for each request.
+pub struct Control {
+    queue: Queue,
+    cancelled: AtomicBool,
+    admitted: AtomicBool,
+}
+
+impl Control {
+    /// Allocates a control without launching a child.
+    pub fn new() -> io::Result<Self> {
+        let queue = Queue::new()?;
+        queue.change(
+            CANCEL_EVENT,
+            libc::EVFILT_USER,
+            libc::EV_ADD | libc::EV_CLEAR,
+            0,
+        )?;
+        Ok(Self {
+            queue,
+            cancelled: AtomicBool::new(false),
+            admitted: AtomicBool::new(false),
+        })
+    }
+
+    /// Cancels the pending or running child without waiting for its exit.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        let _ = self
+            .queue
+            .change(CANCEL_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
+    }
+
+    /// Runs on a blocking worker and reaps the child before returning.
+    /// Returns `None` for an invalid request or an already-used control.
+    pub fn run(&self, mut request: Request) -> Option<Outcome> {
+        if !request.valid() || self.admitted.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let deadline = request
+            .timeout_nanoseconds
+            .and_then(|nanos| Instant::now().checked_add(Duration::from_nanos(nanos)));
+        if let Some(status) = self.stop_reason(deadline) {
+            return Some(status.into());
+        }
+        let capture = match request.capture {
+            Capture::None => None,
+            Capture::Shortcuts => {
+                if !shortcuts::is_executable(&request.executable) {
+                    return Some(Status::Unavailable.into());
+                }
+                request.arguments.push("list".into());
+                if let Some(status) = self.stop_reason(deadline) {
+                    return Some(status.into());
+                }
+                Some(libc::STDOUT_FILENO)
+            }
+            Capture::AppleScriptError => Some(libc::STDERR_FILENO),
+        };
+        let Ok((mut child, pipe)) = Child::spawn(&request.executable, &request.arguments, capture)
+        else {
+            return Some(Status::ExecutionFailed.into());
+        };
+        let result = self
+            .collect(&mut child, pipe, &request, deadline)
+            .unwrap_or_else(|_| Status::ExecutionFailed.into());
+        if !matches!(
+            result.status,
+            Status::Exited | Status::Signaled | Status::InvalidOutput
+        ) {
+            self.allow_graceful_shutdown(&mut child);
+        }
+        // The owner's destructor reaps even if setup, pipe reads or the wait failed.
+        Some(result)
+    }
+
+    fn stop_reason(&self, deadline: Option<Instant>) -> Option<Status> {
+        if self.cancelled.load(Ordering::Acquire) {
+            Some(Status::Cancelled)
+        } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            Some(Status::TimedOut)
+        } else {
+            None
+        }
+    }
+
+    fn collect(
+        &self,
+        child: &mut Child,
+        mut pipe: Option<PipeReader>,
+        request: &Request,
+        deadline: Option<Instant>,
+    ) -> io::Result<Outcome> {
+        if let Some(file) = &pipe {
+            self.queue.change(
+                file.as_raw_fd() as usize,
+                libc::EVFILT_READ,
+                libc::EV_ADD,
+                0,
+            )?;
+        }
+        let observe_exit = self.queue.change(
+            child.id() as usize,
+            libc::EVFILT_PROC,
+            libc::EV_ADD | libc::EV_ONESHOT,
+            libc::NOTE_EXIT,
+        );
+        let mut exit_status = child.try_wait()?;
+        if exit_status.is_none() {
+            observe_exit?;
+        }
+        let mut bytes = Vec::new();
+        let mut buffer = [0; 16 * 1024];
+
+        loop {
+            if let Some(status) = self.stop_reason(deadline) {
+                return Ok(status.into());
+            }
+            if exit_status.is_none() {
+                exit_status = child.try_wait()?;
+            }
+            if let Some(file) = &mut pipe {
+                let remaining = request.maximum_output_bytes - bytes.len();
+                let limit = buffer.len().min(remaining.saturating_add(1));
+                match file.read(&mut buffer[..limit]) {
+                    Ok(0) => pipe = None,
+                    Ok(size) if size > remaining => return Ok(Status::OutputLimitExceeded.into()),
+                    Ok(size) => {
+                        bytes.extend_from_slice(&buffer[..size]);
+                        continue;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            if let Some(status) = exit_status
+                && pipe.is_none()
+            {
+                return Ok(Outcome::completed(status, request.capture, bytes));
+            }
+            if self.queue.wait(deadline)? && exit_status.is_none() {
+                // NOTE_EXIT is one-shot. Wait for the kernel to make the exit status reapable.
+                exit_status = Some(child.wait()?);
+            }
+        }
+    }
+    fn allow_graceful_shutdown(&self, child: &mut Child) {
+        if !matches!(child.try_wait(), Ok(None)) || child.signal(libc::SIGTERM).is_err() {
+            return;
+        }
+        let deadline = Instant::now() + GRACE;
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            match self.queue.wait(Some(deadline)) {
+                Ok(true) => {
+                    let _ = child.wait();
+                    return;
+                }
+                Err(_) => return,
+                Ok(false) => {}
+            }
+        }
+    }
+}
+
+struct Queue(OwnedFd);
+
+impl Queue {
+    fn new() -> io::Result<Self> {
+        // SAFETY: kqueue yields a new close-on-exec descriptor on Darwin.
+        let descriptor = cvt(unsafe { libc::kqueue() })?;
+        Ok(Self(unsafe { OwnedFd::from_raw_fd(descriptor) }))
+    }
+
+    fn change(&self, ident: usize, filter: i16, flags: u16, filter_flags: u32) -> io::Result<()> {
+        // SAFETY: Zero is a valid value for all fields of the native event record.
+        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+        event.ident = ident;
+        event.filter = filter;
+        event.flags = flags;
+        event.fflags = filter_flags;
+        loop {
+            // SAFETY: The queue and change are live. No event buffer is requested.
+            match cvt(unsafe {
+                libc::kevent(
+                    self.0.as_raw_fd(),
+                    &event,
+                    1,
+                    ptr::null_mut(),
+                    0,
+                    ptr::null(),
+                )
+            }) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                result => return result.map(|_| ()),
+            }
+        }
+    }
+
+    /// Returns whether the owned process delivered its one-shot exit event.
+    fn wait(&self, deadline: Option<Instant>) -> io::Result<bool> {
+        loop {
+            let timeout = deadline.map(|deadline| {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                libc::timespec {
+                    tv_sec: remaining.as_secs().try_into().unwrap_or(libc::time_t::MAX),
+                    tv_nsec: remaining.subsec_nanos().into(),
+                }
+            });
+            let mut event = MaybeUninit::<libc::kevent>::uninit();
+            // SAFETY: The queue is live and the optional timeout and event buffer
+            // remain valid while the kernel waits. No changes are submitted.
+            match cvt(unsafe {
+                libc::kevent(
+                    self.0.as_raw_fd(),
+                    ptr::null(),
+                    0,
+                    event.as_mut_ptr(),
+                    1,
+                    timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
+                )
+            }) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+                Ok(0) => return Ok(false),
+                Ok(_) => {
+                    let event = unsafe { event.assume_init() };
+                    if event.flags & libc::EV_ERROR != 0 {
+                        return Err(io::Error::from_raw_os_error(event.data as i32));
+                    }
+                    return Ok(event.filter == libc::EVFILT_PROC);
+                }
+            }
+        }
+    }
+}
+
+fn cvt(value: i32) -> io::Result<i32> {
+    if value == -1 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Capture, Child, Control, Request, Status, apple_script_number};
+    use std::{
+        fs::File,
+        io,
+        os::fd::{AsRawFd, FromRawFd, OwnedFd},
+        sync::mpsc,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn apple_script_number_requires_valid_utf8_and_a_final_signed_decimal() {
+        for (output, expected) in [
+            (b"private detail (-1743)\r\n".as_slice(), Some(-1743)),
+            ("detail (12)\u{0085}".as_bytes(), Some(12)),
+            (b"detail (12) trailing", None),
+            ("detail (12)\u{200b}".as_bytes(), None),
+            ("detail (１２)".as_bytes(), None),
+            (b"detail (+12)", None),
+            (b"detail (9223372036854775808)", None),
+            (b"\xff (12)", None),
+        ] {
+            assert_eq!(apple_script_number(output), expected);
+        }
+    }
+
+    #[test]
+    fn subprocess_without_capture_preserves_argument_boundaries_and_exit_status() {
+        let script = r#"[ "$#" -eq 3 ] && [ "$1" = '-i' ] && [ "$2" = '-W' ] &&
+[ "$3" = 'literal * argument' ] || exit 2"#;
+        for (arguments, expected_status) in [
+            (["-i", "-W", "literal * argument"], 0),
+            (["-W", "-i", "literal * argument"], 2),
+        ] {
+            let result = Control::new()
+                .unwrap()
+                .run(Request {
+                    executable: "/bin/sh".into(),
+                    arguments: ["-c", script, "owned-argv-fixture"]
+                        .into_iter()
+                        .chain(arguments)
+                        .map(str::to_owned)
+                        .collect(),
+                    capture: Capture::None,
+                    maximum_output_bytes: 0,
+                    timeout_nanoseconds: Some(3_000_000_000),
+                })
+                .unwrap();
+            assert!(result.status == Status::Exited);
+            assert_eq!(result.termination_status, Some(expected_status));
+        }
+    }
+
+    #[test]
+    fn rapid_exits_without_a_capture_or_deadline_are_reaped() {
+        for _ in 0..32 {
+            let control = Control::new().unwrap();
+            // SAFETY: The control owns its live descriptor throughout the call.
+            let flags = unsafe { libc::fcntl(control.queue.0.as_raw_fd(), libc::F_GETFD) };
+            assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+            let result = thread::scope(|scope| {
+                let (completed, finished) = mpsc::channel();
+                let cancellation = &control;
+                scope.spawn(move || {
+                    if finished.recv_timeout(Duration::from_secs(3)).is_err() {
+                        cancellation.cancel();
+                    }
+                });
+                let result = control.run(Request {
+                    executable: "/usr/bin/true".into(),
+                    arguments: vec![],
+                    capture: Capture::None,
+                    maximum_output_bytes: 0,
+                    timeout_nanoseconds: None,
+                });
+                let _ = completed.send(());
+                result.unwrap()
+            });
+            assert!(result.status == Status::Exited);
+            assert_eq!(result.termination_status, Some(0));
+        }
+    }
+
+    #[test]
+    fn concurrent_children_only_inherit_redirected_stdio() {
+        let file = File::open("/dev/null").unwrap();
+        // SAFETY: The test owns the live source and will take ownership of the duplicate.
+        let unrelated = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 64) };
+        assert!(unrelated >= 64);
+        let unrelated = unsafe { OwnedFd::from_raw_fd(unrelated) };
+        let test_descriptor = || {
+            let result = Control::new()
+                .unwrap()
+                .run(Request {
+                    executable: "/bin/sh".into(),
+                    arguments: vec![
+                        "-c".into(),
+                        "test ! -e \"/dev/fd/$1\" || exit 4; printf 'stdio ready (-1743)' >&2; exit 3".into(),
+                        "owned-descriptor-test".into(),
+                        unrelated.as_raw_fd().to_string(),
+                    ],
+                    capture: Capture::AppleScriptError,
+                    maximum_output_bytes: 32,
+                    timeout_nanoseconds: Some(3_000_000_000),
+                })
+                .unwrap();
+            assert!(result.status == Status::Exited);
+            assert_eq!(result.termination_status, Some(3));
+            assert_eq!(result.error_number, Some(-1743));
+        };
+        thread::scope(|scope| {
+            scope.spawn(test_descriptor);
+            test_descriptor();
+        });
+    }
+
+    #[test]
+    fn a_live_child_respects_the_deadline_even_after_its_capture_closes() {
+        let timeout = Duration::from_millis(50);
+        let request = Request::shortcuts("/bin/sleep", 32, timeout);
+        for capture_open in [true, false] {
+            let control = Control::new().unwrap();
+            let (mut child, pipe) = Child::spawn(
+                "/bin/sleep",
+                &["5".into()],
+                capture_open.then_some(libc::STDOUT_FILENO),
+            )
+            .unwrap();
+            let pipe = pipe.unwrap_or_else(|| {
+                // Start with EOF while the owned process is still running.
+                let (reader, writer) = io::pipe().unwrap();
+                drop(writer);
+                reader
+            });
+            let start = Instant::now();
+            let result = control
+                .collect(&mut child, Some(pipe), &request, Some(start + timeout))
+                .unwrap();
+            assert_eq!(
+                result,
+                Status::TimedOut.into(),
+                "capture open: {capture_open}"
+            );
+            assert!(start.elapsed() < Duration::from_secs(3));
+        }
+    }
+
+    #[test]
+    fn a_descendant_holding_the_capture_pipe_does_not_disable_the_deadline() {
+        let result = Control::new()
+            .unwrap()
+            .run(Request {
+                executable: "/bin/sh".into(),
+                // The fixture leaves a short-lived owned child holding stderr after its shell exits.
+                arguments: ["-c", "/bin/sleep 0.4 & exit 0"].map(str::to_owned).into(),
+                capture: Capture::AppleScriptError,
+                maximum_output_bytes: 32,
+                timeout_nanoseconds: Some(100_000_000),
+            })
+            .unwrap();
+        assert!(result.status == Status::TimedOut);
+        assert!(result.error_number.is_none());
+    }
+}

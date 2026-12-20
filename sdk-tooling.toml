@@ -1,0 +1,119 @@
+[tooling]
+revision = "874d4a391e895ca9983234cae0c63295d56fd68a"
+
+[checks.rust_consumers.actions]
+git_url = "https://github.com/naviapps/desktop-automation.git"
+rust_packages = ["desktop-actions", "desktop-actions-macos", "desktop-actions-windows"]
+
+[checks.rust_consumers.actions.rust_modes.portable]
+packages = ["desktop-actions"]
+excluded_packages = [
+  "desktop-applications-macos",
+  "desktop-applications-windows",
+  "window-management-macos",
+  "window-management-windows",
+]
+
+[checks.rust_consumers.actions.rust_modes.native]
+features = ["native"]
+packages = ["desktop-actions", "desktop-actions-macos", "desktop-actions-windows"]
+
+[checks.rust_consumers.applications]
+git_url = "https://github.com/naviapps/desktop-automation.git"
+rust_packages = [
+  "desktop-applications",
+  "desktop-applications-macos",
+  "desktop-applications-windows",
+]
+
+[checks.rust_consumers.windows]
+git_url = "https://github.com/naviapps/desktop-automation.git"
+rust_packages = ["window-management", "window-management-macos", "window-management-windows"]
+
+[checks.windows_rust.actions]
+name = "desktop-actions-windows"
+# Match the fixture build profile so the Cargo steps share the isolated target.
+check = [
+  "--profile",
+  "windows-fixture",
+  "--package=desktop-actions",
+  "--package=desktop-actions-macos",
+  "--package=desktop-actions-windows",
+]
+build = [
+  "--profile",
+  "windows-fixture",
+  "--package=desktop_acceptance",
+  "--package=test_owned_input_target",
+]
+controller = "windows-fixture/desktop_acceptance.exe"
+target = "windows-fixture/test_owned_input_target.exe"
+desktop_report = true
+allow_hosted_desktop = false
+detached_source = true
+disable_incremental = true
+git_dependencies = ["sdk-windows-capture"]
+
+[checks.windows_rust.applications]
+name = "desktop-applications-windows"
+check = [
+  "--package=desktop-applications",
+  "--package=desktop-applications-macos",
+  "--package=desktop-applications-windows",
+  "--package=desktop-applications-macos-acceptance",
+  "--package=desktop-applications-test-target",
+]
+build = ["--package=desktop-applications-test-target"]
+controller = "debug/desktop-applications-windows-acceptance.exe"
+target = "debug/desktop-applications-test-target.exe"
+disable_incremental = true
+rust_consumer = true
+input_packages = [
+  "crates/desktop-applications",
+  "crates/desktop-applications-windows",
+  "fixtures/acceptance/applications/windows",
+]
+acceptance = [
+  "Rust identity/lifecycle",
+  "owned separate-process application lifecycle",
+]
+
+[checks.windows_rust.windows]
+name = "window-management-windows"
+check = ["--package=window-management", "--package=window-management-windows"]
+build = ["--package=window-management-windows", "--examples"]
+controller = "debug/examples/window-acceptance-controller.exe"
+target = "debug/examples/window-acceptance-target.exe"
+desktop_report = true
+rust_consumer = true
+
+[distribution.macos]
+commands = [
+  ["cargo", "fetch", "--locked"],
+  [
+    "sdk-tooling",
+    "registry-notices",
+    "--package",
+    "desktop-actions-macos",
+    "--package",
+    "desktop-applications-macos",
+    "--package",
+    "window-management-macos",
+    "--target",
+    "aarch64-apple-darwin",
+    "--target",
+    "x86_64-apple-darwin",
+  ],
+  ["sdk-tooling", "rust-consumers", "--plan", "actions"],
+  ["sdk-tooling", "rust-consumers", "--plan", "applications"],
+  ["sdk-tooling", "rust-consumers", "--plan", "windows"],
+]
+
+[distribution.windows]
+commands = [
+  ["rustup", "install", "--no-self-update"],
+  ["sdk-tooling", "windows-rust", "--plan", "actions"],
+  ["sdk-tooling", "rust-consumers", "--plan", "actions", "--windows-architecture", "x64"],
+  ["sdk-tooling", "windows-rust", "--plan", "applications"],
+  ["sdk-tooling", "windows-rust", "--plan", "windows", "--desktop"],
+]

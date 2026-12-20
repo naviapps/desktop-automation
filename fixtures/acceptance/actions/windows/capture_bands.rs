@@ -1,0 +1,2 @@
+pub const HEIGHT: i32 = 12;
+pub const COLORS: [[u8; 3]; 2] = [[0xe0, 0x40, 0x20], [0x30, 0x80, 0xd0]];
