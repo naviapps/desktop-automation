@@ -84,7 +84,8 @@ pub(super) fn run_from_args() -> Result<()> {
         output.is_absolute(),
         "Owned output directory must be absolute",
     )?;
-    let artifact_root = env::var_os("VM_RUNNER_ARTIFACTS_DIR").filter(|value| !value.is_empty());
+    let artifact_root =
+        env::var_os("VM_JOB_RUNNER_ARTIFACTS_DIR").filter(|value| !value.is_empty());
     if let Some(root) = artifact_root.as_deref() {
         require(
             Path::new(root).is_absolute(),
@@ -92,7 +93,7 @@ pub(super) fn run_from_args() -> Result<()> {
         )?;
     }
     let owned_vm_artifacts =
-        artifact_root.is_some() && env::var("VM_RUNNER_OWNED_VM").as_deref() == Ok("1");
+        artifact_root.is_some() && env::var("VM_JOB_RUNNER_OWNED_VM").as_deref() == Ok("1");
     let executable = env::current_exe()?;
     let target_exe = executable.with_file_name("desktop-actions-windows-acceptance-target.exe");
     require(

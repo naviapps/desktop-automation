@@ -82,13 +82,13 @@ set -e
 cd "$sdk"
 stage=$(/usr/bin/mktemp -d)
 trap '/bin/rm -rf "$stage"' EXIT
-vm-runner snapshot-workspace "$sdk" > "$stage/source-snapshot.json"
+vm-job-runner snapshot-workspace "$sdk" > "$stage/source-snapshot.json"
 test "$(/usr/bin/plutil -extract dirty raw -expect bool -o - "$stage/source-snapshot.json")" = false
 snapshot_sha256=$(/usr/bin/plutil -extract snapshotSha256 raw -expect string -o - "$stage/source-snapshot.json")
 MACOSX_DEPLOYMENT_TARGET=26.0 mise exec -- cargo build \
   -p desktop-applications-macos-acceptance --bins --locked --offline \
   --target aarch64-apple-darwin --target-dir "$stage/build"
-vm-runner snapshot-workspace "$sdk" > "$stage/after-build.json"
+vm-job-runner snapshot-workspace "$sdk" > "$stage/after-build.json"
 /usr/bin/cmp "$stage/source-snapshot.json" "$stage/after-build.json"
 for binary in desktop-applications-macos-host desktop-applications-macos-target; do
   /bin/cp "$stage/build/aarch64-apple-darwin/debug/$binary" "$stage/"
@@ -110,7 +110,7 @@ command input. In the guest, the command checks both binaries and compares
 their captured source to VM Job Runner's source identity.
 
 ```sh
-vm-runner --config "$config" verify-workspace macos-26 \
+vm-job-runner --config "$config" verify-workspace macos-26 \
   --workspace "$sdk" --results "$results" \
   --expect-snapshot-sha256 "$snapshot_sha256" \
   --guest-offline --guest-stdin "$fixture_archive" \
@@ -124,9 +124,9 @@ vm-runner --config "$config" verify-workspace macos-26 \
     source="$stage/source-snapshot.json"
     test "$(/usr/bin/plutil -extract snapshotSha256 raw -expect string -o - "$source")" = "$2"
     test "$(/usr/bin/plutil -extract dirty raw -expect bool -o - "$source")" = false
-    test "$(/usr/bin/plutil -extract commit raw -expect string -o - "$source")" = "$VM_RUNNER_SOURCE_COMMIT"
-    test "$(/usr/bin/plutil -extract contentSha256 raw -expect string -o - "$source")" = "$VM_RUNNER_SOURCE_FINGERPRINT"
-    /bin/cp "$stage/source-snapshot.json" "$stage/SHA256SUMS" "$VM_RUNNER_ARTIFACTS_DIR/"
+    test "$(/usr/bin/plutil -extract commit raw -expect string -o - "$source")" = "$VM_JOB_RUNNER_SOURCE_COMMIT"
+    test "$(/usr/bin/plutil -extract contentSha256 raw -expect string -o - "$source")" = "$VM_JOB_RUNNER_SOURCE_FINGERPRINT"
+    /bin/cp "$stage/source-snapshot.json" "$stage/SHA256SUMS" "$VM_JOB_RUNNER_ARTIFACTS_DIR/"
     /usr/bin/sw_vers -productVersion
     "$stage/desktop-applications-macos-host"
   ' sdk-acceptance "$fixture_sha256" "$snapshot_sha256"

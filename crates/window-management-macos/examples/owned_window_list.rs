@@ -41,8 +41,8 @@ mod macos {
         if std::env::var("WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS").as_deref() != Ok("1") {
             return Err("WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS=1 is required");
         }
-        if std::env::var("VM_RUNNER_OWNED_VM").as_deref() != Ok("1") {
-            return Err("VM_RUNNER_OWNED_VM=1 is required");
+        if std::env::var("VM_JOB_RUNNER_OWNED_VM").as_deref() != Ok("1") {
+            return Err("VM_JOB_RUNNER_OWNED_VM=1 is required");
         }
         let metadata = |name, length| {
             std::env::var(name).ok().filter(|value| {
@@ -52,11 +52,11 @@ mod macos {
                         .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
             })
         };
-        let commit =
-            metadata("VM_RUNNER_SOURCE_COMMIT", 40).ok_or("Missing or invalid source commit")?;
-        let fingerprint = metadata("VM_RUNNER_SOURCE_FINGERPRINT", 64)
+        let commit = metadata("VM_JOB_RUNNER_SOURCE_COMMIT", 40)
+            .ok_or("Missing or invalid source commit")?;
+        let fingerprint = metadata("VM_JOB_RUNNER_SOURCE_FINGERPRINT", 64)
             .ok_or("Missing or invalid source fingerprint")?;
-        let artifacts = std::env::var_os("VM_RUNNER_ARTIFACTS_DIR")
+        let artifacts = std::env::var_os("VM_JOB_RUNNER_ARTIFACTS_DIR")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
         if artifacts

@@ -57,7 +57,7 @@ covers lifecycle, resources and cancellation of AppKit opening requests.
 
 The [Window Management fixture](../crates/window-management-macos/examples/owned_window_list.rs)
 checks window ordering, transparent overlap and fresh reads after closure.
-Set `VM_RUNNER_OWNED_VM=1` in the owned profile and use the source commit and
+Set `VM_JOB_RUNNER_OWNED_VM=1` in the owned profile and use the source commit and
 fingerprint supplied by VM Job Runner.
 
 ```sh
@@ -116,11 +116,11 @@ The `applications` and `window-management` plans include their installed Git
 consumers.
 
 SDK Tooling writes receipts under `RUNNER_TEMP/sdk-acceptance` when
-`RUNNER_TEMP` is supplied, otherwise under `VM_RUNNER_ARTIFACTS_DIR` when set,
+`RUNNER_TEMP` is supplied, otherwise under `VM_JOB_RUNNER_ARTIFACTS_DIR` when set,
 or `.native-build`. The actions receipt records the capture dependency pin
 under `gitSources` and includes the live report under `desktopFixture` for an
 owned desktop run. For owned VM capture validation, use
-`VM_RUNNER_OWNED_VM=1` with a private artifact directory and require the
+`VM_JOB_RUNNER_OWNED_VM=1` with a private artifact directory and require the
 `window and desktop capture preserved the owned target's opaque RGBA color bands`
 step in the desktop report.
 

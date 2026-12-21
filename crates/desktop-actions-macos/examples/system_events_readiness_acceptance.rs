@@ -53,7 +53,7 @@ mod macos {
         }
 
         let selection = PathBuf::from(
-            env::var_os("VM_RUNNER_SOURCE_FILES")
+            env::var_os("VM_JOB_RUNNER_SOURCE_FILES")
                 .ok_or("Missing VM Job Runner source selection")?,
         )
         .canonicalize()?;
@@ -62,7 +62,7 @@ mod macos {
         let expected_workspace = Path::new("/tmp")
             .canonicalize()?
             .join(format!("workspace-{lease}"));
-        if selection.file_name() != Some(OsStr::new(".vm-runner-source-files.json"))
+        if selection.file_name() != Some(OsStr::new(".vm-job-runner-source-files.json"))
             || source.file_name() != Some(OsStr::new("source"))
             || workspace != expected_workspace
         {
