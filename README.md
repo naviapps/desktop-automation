@@ -4,11 +4,11 @@ Rust SDKs for desktop actions, application discovery and lifecycle, and window
 management on macOS and Windows. Each SDK has a shared crate for portable values
 and policy, plus platform adapters for native queries and effects.
 
-| Guide                                               | Choose it to                                                                            | Shared crate           |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------- |
-| [Desktop Actions](docs/actions/README.md)           | Discover and validate actions, save requests, and execute them on a desktop             | `desktop-actions`      |
-| [Desktop Applications](docs/applications/README.md) | Identify, observe, open and control applications, or read their display names and icons | `desktop-applications` |
-| [Window Management](docs/windows/README.md)         | Find windows and displays, calculate placement, and control native windows              | `window-management`    |
+| Guide                                                 | Choose it to                                                                            | Shared crate           |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------- |
+| [Desktop Actions](docs/actions/README.md)             | Discover and validate actions, save requests, and execute them on a desktop             | `desktop-actions`      |
+| [Desktop Applications](docs/applications/README.md)   | Identify, observe, open and control applications, or read their display names and icons | `desktop-applications` |
+| [Window Management](docs/window-management/README.md) | Find windows and displays, calculate placement, and control native windows              | `window-management`    |
 
 ## Installation
 

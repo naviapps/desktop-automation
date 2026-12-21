@@ -35,7 +35,7 @@ the catalog example.
 Create an `ActionRequest` with `ActionRequest::new`. Pass `None` for an
 input-free action, `ActionInput::String` for text, or the matching window
 placement or move input. Import the window input and request types from
-`desktop_actions`. Use [Window Management](../windows/README.md) for direct
+`desktop_actions`. Use [Window Management](../window-management/README.md) for direct
 window queries and geometry and [Desktop Applications](../applications/README.md)
 for direct application discovery and lifecycle.
 

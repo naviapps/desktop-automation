@@ -3,7 +3,7 @@
 Use Desktop Applications to identify applications, list running applications,
 observe lifecycle changes and request native application operations.
 
-Use [Window Management](../windows/README.md) for individual window operations
+Use [Window Management](../window-management/README.md) for individual window operations
 and [Desktop Actions](../actions/README.md) for actions such as opening URLs,
 sending shortcuts and running macOS Shortcuts.
 

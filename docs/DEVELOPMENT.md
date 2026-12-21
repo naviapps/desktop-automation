@@ -32,18 +32,18 @@ can fetch the public registry dependencies.
 ```sh
 mise run rust-consumer -- --plan actions
 mise run rust-consumer -- --plan applications
-mise run rust-consumer -- --plan windows
+mise run rust-consumer -- --plan window-management
 ```
 
 For a shallow checkout, pass a complete repository or bundle as
 `--git-source <path>`. Pass `--evidence <path>` with an unused path outside the
 checkout to retain results.
 
-| Plan           | Consumer                                                                    | Coverage                                                                    |
-| -------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `actions`      | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)           | Saved actions and plans without OS adapters, typed native outcomes           |
-| `applications` | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs) | Identity, stale-target rejection, resource cache and native adapter queries |
-| `windows`      | [Window Management](../fixtures/consumers/rust/windows/src/main.rs)         | Geometry, display selection and native adapter queries                      |
+| Plan                | Consumer                                                                      | Coverage                                                                    |
+| ------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Saved actions and plans without OS adapters, typed native outcomes          |
+| `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Identity, stale-target rejection, resource cache and native adapter queries |
+| `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Geometry, display selection and native adapter queries                      |
 
 ## macOS acceptance
 
@@ -86,7 +86,7 @@ commit inside the owned worker for the complete gate.
 ```powershell
 mise run --skip-tools windows-acceptance -- --plan actions
 mise run --skip-tools windows-acceptance -- --plan applications
-mise run --skip-tools windows-acceptance -- --plan windows
+mise run --skip-tools windows-acceptance -- --plan window-management
 ```
 
 The `applications` plan launches an owned Win32 process for lifecycle checks.
@@ -94,19 +94,19 @@ When VM Runner provides a source commit and fingerprint, its `--workspace-only`
 option runs the workspace checks and lifecycle fixture separately from the
 installed consumer.
 
-The `actions` and `windows` plans build their fixtures by default. In an owned,
-isolated graphical worker, add `--desktop` to exercise native effects.
+The `actions` and `window-management` plans build their fixtures by default.
+In an owned, isolated graphical worker, add `--desktop` to exercise native effects.
 
 ```powershell
 mise run --skip-tools windows-acceptance -- --plan actions --desktop
-mise run --skip-tools windows-acceptance -- --plan windows --desktop
+mise run --skip-tools windows-acceptance -- --plan window-management --desktop
 ```
 
 The [actions controller](../fixtures/acceptance/actions/windows/host/src/main.rs)
 exercises input, shell and capture behavior with controlled targets.
-The [window controller](../fixtures/acceptance/windows/controller/main.rs)
-exercises window geometry, state, point selection and close requests. Application
-and window plans also check their installed Git consumers.
+The [window controller](../fixtures/acceptance/window-management/windows/controller/main.rs)
+exercises window geometry, state, point selection and close requests.
+The `applications` and `window-management` plans also check their installed Git consumers.
 
 SDK Tooling writes receipts under `RUNNER_TEMP/sdk-acceptance` when
 `RUNNER_TEMP` is supplied, otherwise under `VM_RUNNER_ARTIFACTS_DIR` when set,

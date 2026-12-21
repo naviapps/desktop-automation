@@ -26,7 +26,7 @@ rust_packages = [
   "desktop-applications-windows",
 ]
 
-[checks.rust_consumers.windows]
+[checks.rust_consumers.window-management]
 git_url = "https://github.com/naviapps/desktop-automation.git"
 rust_packages = ["window-management", "window-management-macos", "window-management-windows"]
 
@@ -78,7 +78,7 @@ acceptance = [
   "owned separate-process application lifecycle",
 ]
 
-[checks.windows_rust.windows]
+[checks.windows_rust.window-management]
 name = "window-management-windows"
 check = ["--package=window-management", "--package=window-management-windows"]
 build = ["--package=window-management-windows", "--examples"]
@@ -106,7 +106,7 @@ commands = [
   ],
   ["sdk-tooling", "rust-consumers", "--plan", "actions"],
   ["sdk-tooling", "rust-consumers", "--plan", "applications"],
-  ["sdk-tooling", "rust-consumers", "--plan", "windows"],
+  ["sdk-tooling", "rust-consumers", "--plan", "window-management"],
 ]
 
 [distribution.windows]
@@ -115,5 +115,5 @@ commands = [
   ["sdk-tooling", "windows-rust", "--plan", "actions"],
   ["sdk-tooling", "rust-consumers", "--plan", "actions", "--windows-architecture", "x64"],
   ["sdk-tooling", "windows-rust", "--plan", "applications"],
-  ["sdk-tooling", "windows-rust", "--plan", "windows", "--desktop"],
+  ["sdk-tooling", "windows-rust", "--plan", "window-management", "--desktop"],
 ]

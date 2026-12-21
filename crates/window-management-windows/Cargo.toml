@@ -9,11 +9,11 @@ rust-version.workspace = true
 
 [[example]]
 name = "window-acceptance-target"
-path = "../../fixtures/acceptance/windows/target-app/main.rs"
+path = "../../fixtures/acceptance/window-management/windows/target-app/main.rs"
 
 [[example]]
 name = "window-acceptance-controller"
-path = "../../fixtures/acceptance/windows/controller/main.rs"
+path = "../../fixtures/acceptance/window-management/windows/controller/main.rs"
 
 [target.'cfg(windows)'.dependencies]
 window-management.workspace = true

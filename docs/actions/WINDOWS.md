@@ -54,7 +54,7 @@ worker. Call `target.execute(&action, &cancelled)` there.
 If you already have snapshots, use
 `execute_for_target(&action, &cancelled, &application, window)` with a
 [Desktop Applications](../applications/README.md) snapshot and a
-[Window Management](../windows/README.md) `WindowIdentity`. Supply the
+[Window Management](../window-management/README.md) `WindowIdentity`. Supply the
 snapshot's nonzero process creation token and executable identifier. The
 snapshot PID must match the window PID.
 
