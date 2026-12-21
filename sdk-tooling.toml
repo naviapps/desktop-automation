@@ -28,6 +28,12 @@ rust_packages = [
 
 [checks.rust_consumers.applications.rust_modes.portable]
 packages = ["desktop-applications"]
+excluded_packages = [
+  "desktop-actions-macos",
+  "desktop-actions-windows",
+  "window-management-macos",
+  "window-management-windows",
+]
 
 [checks.rust_consumers.applications.rust_modes.native]
 features = ["native"]
@@ -43,6 +49,12 @@ rust_packages = ["window-management", "window-management-macos", "window-managem
 
 [checks.rust_consumers.window-management.rust_modes.portable]
 packages = ["window-management"]
+excluded_packages = [
+  "desktop-actions-macos",
+  "desktop-actions-windows",
+  "desktop-applications-macos",
+  "desktop-applications-windows",
+]
 
 [checks.rust_consumers.window-management.rust_modes.native]
 features = ["native"]
