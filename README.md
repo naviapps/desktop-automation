@@ -35,9 +35,16 @@ channel = "1.100.1"
 profile = "minimal"
 ```
 
+Put rustup's Cargo bin directory first on `PATH` for the current shell.
+
 ```sh
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 cargo init --edition 2024
 ```
+
+On Windows, put `%USERPROFILE%\.cargo\bin` first in your shell's `Path`, or
+use the `bin` directory under `CARGO_HOME` if set. Then run the same `cargo init`
+command.
 
 Follow the installation section of the SDK guide above to add its shared
 dependency and run its portable example. Replace `<FULL_PUBLISHED_COMMIT_SHA>`
