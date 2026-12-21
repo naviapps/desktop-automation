@@ -58,7 +58,7 @@ covers lifecycle, resources and cancellation of AppKit opening requests.
 The [Window Management fixture](../crates/window-management-macos/examples/owned_window_list.rs)
 checks window ordering, transparent overlap and fresh reads after closure.
 Set `VM_RUNNER_OWNED_VM=1` in the owned profile and use the source commit and
-fingerprint supplied by VM Runner.
+fingerprint supplied by VM Job Runner.
 
 ```sh
 WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS=1 mise exec -- cargo run --locked \
@@ -67,7 +67,7 @@ WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS=1 mise exec -- cargo run --locked \
 
 The [Desktop Actions readiness probe](../crates/desktop-actions-macos/examples/system_events_readiness_acceptance.rs)
 requires a naturally cold graphical session. Use a
-[VM Runner source snapshot](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
+[VM Job Runner source snapshot](https://github.com/naviapps/vm-job-runner/blob/main/docs/LOCAL-VERIFICATION.md)
 and pass the lease as `NAVI_DESKTOP_ACTIONS_OWNED_SYSTEM_EVENTS`.
 
 ```sh
@@ -95,9 +95,9 @@ mise run --skip-tools windows-acceptance -- --plan window-management
 ```
 
 The `applications` plan launches an owned Win32 process for lifecycle checks.
-When VM Runner provides a source commit and fingerprint, its `--workspace-only`
-option runs the workspace checks and lifecycle fixture separately from the
-installed consumer.
+When VM Job Runner provides a source commit and fingerprint, its
+`--workspace-only` option runs the workspace checks and lifecycle fixture
+separately from the installed consumer.
 
 The `actions` and `window-management` plans build their fixtures by default.
 In an owned, isolated graphical worker, add `--desktop` to exercise native effects.

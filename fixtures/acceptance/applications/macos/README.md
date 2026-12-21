@@ -66,9 +66,9 @@ resource owner, it renders the AppKit image returned for the owned bundle path.
 An injected workspace and its private notification center exercise scoped cache
 invalidation, observer removal, and resource ownership.
 
-## Run with VM Runner
+## Run with VM Job Runner
 
-Use [VM Runner local verification](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
+Use [VM Job Runner local verification](https://github.com/naviapps/vm-job-runner/blob/main/docs/LOCAL-VERIFICATION.md)
 with an owned Tart profile, a logged-in GUI user, Xcode developer tools,
 and an available execution lease. Build for the guest architecture on the host,
 then transfer the two binaries and their source and hash records to the offline
@@ -103,11 +103,11 @@ done
 fixture_sha256=$(/usr/bin/shasum -a 256 "$fixture_archive" | /usr/bin/cut -d ' ' -f 1)
 ```
 
-Set `config` to the reviewed VM Runner configuration and `results` to a directory
-outside the SDK and controller state. VM Runner verifies the source snapshot
-before acquiring the lease and records the archive hash as command input. In
-the guest, the command checks both binaries and compares their captured source
-to VM Runner's source identity.
+Set `config` to the reviewed VM Job Runner configuration and `results` to a
+directory outside the SDK and controller state. VM Job Runner verifies the
+source snapshot before acquiring the lease and records the archive hash as
+command input. In the guest, the command checks both binaries and compares
+their captured source to VM Job Runner's source identity.
 
 ```sh
 vm-runner --config "$config" verify-workspace macos-26 \
