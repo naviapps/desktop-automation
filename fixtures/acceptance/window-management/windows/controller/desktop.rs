@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, io, thread};
 use window_management::{
     CycleDirection, DisplayArea, DisplayTarget, MoveRequest, Placement, PlacementRequest, Rect,
-    SnapshotFilter, movement_frame, placement_frame,
+    SnapshotFilter, movement_frame,
 };
 use window_management_windows::{self as native, Error, WindowIdentity, WindowState};
 use windows_sys::Win32::{
@@ -331,23 +331,52 @@ fn check_geometry(identity: WindowIdentity, desired: Rect) -> Result<usize> {
     native::set_frame(identity, desired)?;
 
     let displays = native::displays()?;
-    let placement = PlacementRequest {
+    let area = displays
+        .iter()
+        .find(|display| display.is_main)
+        .ok_or_else(|| io::Error::other("No primary display"))?
+        .visible_frame;
+    // Leave an odd width after the two insets, including on even-width displays.
+    let inset = if area.width % 2.0 == 0.0 { 4.5 } else { 4.0 };
+    assert_eq!((area.width / 2.0 - inset).fract(), 0.5);
+    let placement = |column| PlacementRequest {
         placement: Placement::Grid {
             columns: 2,
             rows: 1,
-            column: 1,
+            column,
             row: 0,
             column_span: 1,
             row_span: 1,
         },
-        display: DisplayTarget::default(),
+        display: DisplayTarget::Main {},
         area: DisplayArea::Visible,
-        inset: 4.0,
+        inset,
     };
-    let expected = placement_frame(placement, desired, &displays, false)
-        .ok_or_else(|| io::Error::other("No containing display"))?;
-    let placed = native::place(identity, placement, false)?.frame;
-    assert_near(placed, expected);
+    let left = native::place(identity, placement(0), false)?.frame;
+    let placed = native::place(identity, placement(1), false)?.frame;
+    let seam = (area.x + area.width / 2.0).round();
+    assert_eq!(
+        [
+            left.x,
+            left.x + left.width,
+            placed.x,
+            placed.x + placed.width
+        ],
+        [
+            (area.x + inset).round(),
+            seam,
+            seam,
+            (area.x + area.width - inset).round(),
+        ],
+        "Grid placements should share the rounded boundary within the primary work area {area:?}"
+    );
+    let vertical_edges = [
+        (area.y + inset).round(),
+        (area.y + area.height - inset).round(),
+    ];
+    for frame in [left, placed] {
+        assert_eq!([frame.y, frame.y + frame.height], vertical_edges);
+    }
     let movement = MoveRequest {
         direction: CycleDirection::Next,
         preserves_relative_position: displays.len() > 1,
@@ -373,7 +402,7 @@ fn check_geometry(identity: WindowIdentity, desired: Rect) -> Result<usize> {
         display: DisplayTarget::DisplayIdentifier {
             display_identifier: u64::MAX,
         },
-        ..placement
+        ..placement(1)
     };
     expect_error(native::place(identity, missing, false), Error::Unavailable);
     assert_eq!(
@@ -523,6 +552,7 @@ fn run_owned(executable: &Path, output: &Path) -> Result<()> {
             "physical frame, z order and fractional filtered hit testing",
             "DWM cloak and explicit identity access",
             "identity and input rejection, constrained frame, placement and movement",
+            "fractional grid placement shares rounded pixel boundaries",
             "minimize, maximize and restore with thread DPI restoration",
             "queued close refusal, normal exit and stale identity",
         ],
