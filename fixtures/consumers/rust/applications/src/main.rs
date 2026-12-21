@@ -4,15 +4,11 @@ use desktop_applications::{
     ApplicationIdentifier, ApplicationResourceCache, ApplicationResourceIdentity,
     ApplicationSnapshot, IdentifierKind, ProcessIdentity, ValidationError, validate_target,
 };
-use desktop_applications_windows::{
-    ExecutablePathError, normalize_executable_path, same_executable_path_key,
-};
-
-// SDK Tooling declares the macOS adapter as a direct dependency on every platform.
-#[cfg(not(target_os = "macos"))]
+// The native fixture enables the macOS adapter on every platform.
+#[cfg(all(feature = "native", not(target_os = "macos")))]
 use desktop_applications_macos as _;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "native", target_os = "macos"))]
 fn check_macos_discovery() {
     use desktop_applications_macos::{
         MainThreadMarker, RegularApplicationLabel, current_application,
@@ -55,7 +51,7 @@ fn check_macos_discovery() {
     assert_eq!(picker[0].display_name, "Editor 2");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "native", target_os = "macos"))]
 fn check_macos_errors() {
     use desktop_applications::RegistrationFailure;
     use desktop_applications_macos::{ApplicationControlError, ApplicationOpeningError};
@@ -122,23 +118,30 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(invalidation, ["fixture-value"]);
     assert_eq!(cache.admit(generation, "stale"), Err("stale"));
 
-    let executable = normalize_executable_path(r"Z:/ConsumerFixture/Unused/../Editor.exe")?;
-    assert_eq!(executable, r"Z:\ConsumerFixture\Editor.exe");
-    let path: Vec<_> = executable.encode_utf16().collect();
-    let lower: Vec<_> = executable.to_ascii_lowercase().encode_utf16().collect();
-    assert_eq!(same_executable_path_key(&path, &lower), cfg!(windows));
-    assert_eq!(
-        normalize_executable_path("Editor.exe"),
-        Err(ExecutablePathError::InvalidPath)
-    );
+    #[cfg(feature = "native")]
+    {
+        use desktop_applications_windows::{
+            ExecutablePathError, normalize_executable_path, same_executable_path_key,
+        };
 
-    #[cfg(target_os = "macos")]
+        let executable = normalize_executable_path(r"Z:/ConsumerFixture/Unused/../Editor.exe")?;
+        assert_eq!(executable, r"Z:\ConsumerFixture\Editor.exe");
+        let path: Vec<_> = executable.encode_utf16().collect();
+        let lower: Vec<_> = executable.to_ascii_lowercase().encode_utf16().collect();
+        assert_eq!(same_executable_path_key(&path, &lower), cfg!(windows));
+        assert_eq!(
+            normalize_executable_path("Editor.exe"),
+            Err(ExecutablePathError::InvalidPath)
+        );
+    }
+
+    #[cfg(all(feature = "native", target_os = "macos"))]
     {
         check_macos_discovery();
         check_macos_errors();
     }
 
-    #[cfg(windows)]
+    #[cfg(all(feature = "native", windows))]
     {
         use desktop_applications_windows::{Error as WindowsError, application};
 

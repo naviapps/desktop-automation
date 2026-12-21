@@ -26,9 +26,27 @@ rust_packages = [
   "desktop-applications-windows",
 ]
 
+[checks.rust_consumers.applications.rust_modes.portable]
+packages = ["desktop-applications"]
+
+[checks.rust_consumers.applications.rust_modes.native]
+features = ["native"]
+packages = [
+  "desktop-applications",
+  "desktop-applications-macos",
+  "desktop-applications-windows",
+]
+
 [checks.rust_consumers.window-management]
 git_url = "https://github.com/naviapps/desktop-automation.git"
 rust_packages = ["window-management", "window-management-macos", "window-management-windows"]
+
+[checks.rust_consumers.window-management.rust_modes.portable]
+packages = ["window-management"]
+
+[checks.rust_consumers.window-management.rust_modes.native]
+features = ["native"]
+packages = ["window-management", "window-management-macos", "window-management-windows"]
 
 [checks.windows_rust.actions]
 name = "desktop-actions-windows"

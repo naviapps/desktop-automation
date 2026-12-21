@@ -42,8 +42,8 @@ checkout to retain results.
 | Plan                | Consumer                                                                      | Coverage                                                                    |
 | ------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Portable plans and saved actions, typed native outcomes, macOS hotkey linkage |
-| `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Identity, stale targets, resource cache, native queries and picker labels   |
-| `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Geometry, display selection and native adapter queries                      |
+| `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Shared-only identity, stale targets and resource cache, plus native queries and picker labels |
+| `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Shared-only geometry and display selection, plus native adapter queries     |
 
 The macOS `actions` consumer links hotkey registration and cleanup and looks
 up a key's display text. Exercise live registration and event delivery in an
