@@ -24,6 +24,27 @@ pub enum ErrorCode {
     TimedOut,
     Busy,
 }
+
+impl ErrorCode {
+    /// Returns the stable error identifier used by the Serde representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidInput => "invalid-input",
+            Self::PermissionDenied => "permission-denied",
+            Self::NotFound => "not-found",
+            Self::OpenFailed => "open-failed",
+            Self::AppleScriptFailed => "apple-script-failed",
+            Self::ScreenCaptureFailed => "screen-capture-failed",
+            Self::InternalError => "internal-error",
+            Self::UnsupportedAction => "unsupported-action",
+            Self::AccessDenied => "access-denied",
+            Self::NativeFailed => "native-failed",
+            Self::TimedOut => "timed-out",
+            Self::Busy => "busy",
+        }
+    }
+}
+
 /// Diagnostic input for an error factory. Optional fields may be omitted, never null.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

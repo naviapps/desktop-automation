@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use desktop_actions::{
-    ActionInput, ActionKind, ActionRequest, DisplayArea, DisplayTarget, ENVELOPE_VERSION, Method,
-    Permission, PermissionHint, PermissionReason, Placement, PlacementRequest, Plan, Platform,
-    Step,
+    ActionInput, ActionKind, ActionRequest, DisplayArea, DisplayTarget, ENVELOPE_VERSION,
+    ErrorCode, Method, Permission, PermissionHint, PermissionReason, Placement, PlacementRequest,
+    Plan, Platform, Step,
 };
 #[cfg(all(feature = "native", target_os = "macos"))]
 use desktop_actions_macos::{ActionRun, AdvanceOutcome, Dispatch, RunOutcome};
@@ -69,6 +69,8 @@ fn main() {
     assert!(windows.metadata.permissions.fallback.is_empty());
     assert!(windows.metadata.hints.is_empty());
 
+    assert_eq!(ErrorCode::AppleScriptFailed.as_str(), "apple-script-failed");
+
     #[cfg(all(feature = "native", target_os = "macos"))]
     {
         check_macos_invalid_input();
@@ -108,7 +110,7 @@ fn check_macos_key_display() {
 
 #[cfg(all(feature = "native", target_os = "macos"))]
 fn check_macos_invalid_input() {
-    use desktop_actions::{ActionResult, ErrorCode, ExecutionError};
+    use desktop_actions::{ActionResult, ExecutionError};
 
     let run = ActionRun::from_draft(
         br#"{"kind":"action.workspace.open-url","input":"invalid URL"}"#,
@@ -136,7 +138,7 @@ fn check_macos_invalid_input() {
 
 #[cfg(all(feature = "native", windows))]
 fn check_windows_invalid_input() {
-    use desktop_actions::{ActionResult, ErrorCode};
+    use desktop_actions::ActionResult;
     use desktop_actions_windows::execute;
     use std::sync::atomic::AtomicBool;
 
@@ -197,7 +199,7 @@ fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementReq
 
 #[cfg(all(feature = "native", target_os = "macos"))]
 fn check_guarded_editing_dispatch() {
-    use desktop_actions::{ActionResult, ErrorCode, MacosPrerequisite};
+    use desktop_actions::{ActionResult, MacosPrerequisite};
     use desktop_actions_macos::DispatchError;
     use std::cell::Cell;
 

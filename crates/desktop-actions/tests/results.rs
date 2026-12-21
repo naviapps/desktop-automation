@@ -15,6 +15,29 @@ fn error(code: ErrorCode, permission: Option<Permission>, number: Option<i64>) -
 }
 
 #[test]
+fn error_identifiers_match_the_wire_format() {
+    for code in [
+        ErrorCode::InvalidInput,
+        ErrorCode::PermissionDenied,
+        ErrorCode::NotFound,
+        ErrorCode::OpenFailed,
+        ErrorCode::AppleScriptFailed,
+        ErrorCode::ScreenCaptureFailed,
+        ErrorCode::InternalError,
+        ErrorCode::UnsupportedAction,
+        ErrorCode::AccessDenied,
+        ErrorCode::NativeFailed,
+        ErrorCode::TimedOut,
+        ErrorCode::Busy,
+    ] {
+        assert_eq!(
+            serde_json::to_value(code).unwrap(),
+            serde_json::Value::String(code.as_str().into()),
+        );
+    }
+}
+
+#[test]
 fn native_apple_script_failure_classifies_and_preserves_diagnostics() {
     for (number, message, expected) in [
         (

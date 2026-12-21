@@ -223,6 +223,8 @@ When `advance` returns `Ok(None)`, read `outcome` for the final result and
 Automation denial metadata or `report` for the ordered attempt history.
 Both return `ExecutionError::NotFinished` until completion. AppleScript
 failures preserve the native error number with sanitized diagnostics.
+Use `ErrorCode::as_str` to read the stable diagnostic identifier from an action
+error, such as `permission-denied`.
 
 macOS application launch accepts a name, bundle identifier or explicit
 `.app` path. An explicit path targets that installation and can reuse its
