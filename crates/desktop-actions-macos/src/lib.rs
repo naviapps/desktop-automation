@@ -1,5 +1,7 @@
 //! Native macOS desktop-action workers for Rust hosts.
 
+#[cfg(target_os = "macos")]
+mod global_hot_key;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_keys;
@@ -9,6 +11,8 @@ pub mod subprocess;
 #[cfg(any(target_os = "macos", test))]
 pub mod system_events_readiness;
 
+#[cfg(target_os = "macos")]
+pub use global_hot_key::{GlobalHotKey, GlobalHotKeyError};
 pub use run::{
     ActionRun, AdvanceOutcome, Dispatch, DispatchError, RunOutcome, RunReport, StepInfo,
 };

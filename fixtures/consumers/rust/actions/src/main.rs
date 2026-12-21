@@ -74,6 +74,7 @@ fn main() {
         check_macos_invalid_input();
         check_window_placement_dispatch(&action, request);
         check_guarded_editing_dispatch();
+        check_macos_hotkey_linkage();
     }
     #[cfg(all(feature = "native", windows))]
     check_windows_invalid_input();
@@ -81,6 +82,19 @@ fn main() {
     println!("Desktop Actions consumer passed saved action round-trip and platform planning.");
     #[cfg(all(feature = "native", any(target_os = "macos", windows)))]
     println!("Desktop Actions consumer passed native adapter outcome checks.");
+}
+
+#[cfg(all(feature = "native", target_os = "macos"))]
+fn check_macos_hotkey_linkage() {
+    use desktop_actions_macos::{GlobalHotKey, GlobalHotKeyError};
+
+    // Link registration and cleanup without acquiring a system-wide key binding.
+    let register_and_release: fn(u32, u32) -> Result<(), GlobalHotKeyError> = |key, modifiers| {
+        let hotkey = GlobalHotKey::register(key, modifiers, || {})?;
+        drop(hotkey);
+        Ok(())
+    };
+    std::hint::black_box(register_and_release);
 }
 
 #[cfg(all(feature = "native", target_os = "macos"))]

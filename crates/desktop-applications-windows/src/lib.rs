@@ -3,8 +3,11 @@ use std::fmt;
 
 #[cfg(windows)]
 mod desktop;
+mod executable;
+
 #[cfg(windows)]
 pub use desktop::*;
+pub use executable::{ExecutablePathError, normalize_executable_path, same_executable_path_key};
 
 /// Errors preserve the distinction between unavailable targets, stale identity,
 /// foreground-policy rejection and an OS error. No permission is granted here.

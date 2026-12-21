@@ -233,6 +233,41 @@ See the native source references for
 [readiness](../../crates/desktop-actions-macos/src/system_events_readiness.rs)
 and [subprocess work](../../crates/desktop-actions-macos/src/subprocess.rs).
 
+## macOS global hotkeys
+
+A host such as a menu bar app can use
+[`GlobalHotKey`](../../crates/desktop-actions-macos/src/global_hot_key.rs) from
+`desktop-actions-macos` to register a physical key and receive a callback when
+the key is released. Register and keep the handle on the main thread while the
+application runs its AppKit event loop. Dropping the handle unregisters the
+hotkey. The callback also runs on the main thread.
+
+For example, call this from your app's main thread after initializing AppKit
+and store the returned handle in the app's state. This binds Control-Command-F18.
+
+```rust
+use desktop_actions_macos::{GlobalHotKey, GlobalHotKeyError};
+
+fn install_status_hotkey() -> Result<GlobalHotKey, GlobalHotKeyError> {
+    let f18 = 0x4f; // kVK_F18
+    let control_command = 0x1000 | 0x0100; // controlKey | cmdKey
+    GlobalHotKey::register(f18, control_command, || {
+        println!("Status hotkey released");
+    })
+}
+```
+
+The arguments are a macOS virtual key code and Carbon modifier flags. The
+binding stays on the physical key across input-source changes. The host chooses
+the binding, displays its label, and owns recording, persistence, and handling
+of keys in its own menu-tracking loop.
+
+A combination can be registered once per process. Other applications can
+register the same combination. Keep the current handle if the requested binding
+is unchanged. To change the binding, register the new combination before
+replacing the old handle. If macOS rejects the new registration, keep the old
+handle. Drop the handle to clear the binding or to suspend it while recording.
+
 ## Windows execution
 
 See [Windows execution](WINDOWS.md) for a runnable example, foreground

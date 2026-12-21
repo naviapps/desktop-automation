@@ -41,9 +41,12 @@ checkout to retain results.
 
 | Plan                | Consumer                                                                      | Coverage                                                                    |
 | ------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Saved actions and plans without OS adapters, typed native outcomes          |
+| `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Portable plans and saved actions, typed native outcomes, macOS hotkey linkage |
 | `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Identity, stale-target rejection, resource cache and native adapter queries |
 | `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Geometry, display selection and native adapter queries                      |
+
+The macOS hotkey check in `actions` links registration and cleanup. Exercise
+live registration and event delivery in an owned graphical session.
 
 ## macOS acceptance
 

@@ -340,6 +340,14 @@ produces `Launched` or `Terminated`, including when an existing process shows
 its first window or loses its last one. Polling can miss changes between
 samples. Choose the interval and event selection to match your host.
 
+To match a saved application rule against a running executable, normalize both
+paths with `normalize_executable_path`. It resolves existing aliases on Windows
+and keeps a normalized absolute path for an executable that does not exist yet.
+Store the normalized UTF-16 code units for repeated comparisons with
+`same_executable_path_key`, which uses Windows ordinal case-insensitive comparison
+without accessing the filesystem. On other platforms the helpers normalize
+lexically and compare code units exactly.
+
 | Use case               | API and behavior                                                                                                                                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Get a fresh snapshot   | `running_applications()` follows the sampler's visibility rules. `foreground_application()` queries the live foreground process. `application(pid)` can look up a known background process. The adapter reports executable paths as identifiers and uses the file stem for display names.                                       |
