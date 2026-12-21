@@ -18,34 +18,23 @@ Git dependencies. Use the same full
 for every Desktop Automation crate in your application so shared types come
 from the same Cargo source. Read the SDK guides at the revision you pin.
 
-To verify a first installation, create a portable Desktop Actions example
-from a directory outside the SDK checkout and any existing Cargo workspace.
+To try any SDK independently, create a project from a directory outside the
+SDK checkout and any existing Cargo workspace.
 
 ```sh
 cargo new --edition 2024 automation-example
 cd automation-example
 ```
 
-Add the dependency under `[dependencies]` in `Cargo.toml` and replace
-`<full-commit-sha>` with the published revision you chose.
+Follow the installation section of the SDK guide above to add its shared
+dependency and run its portable example. Replace `<FULL_PUBLISHED_COMMIT_SHA>`
+with your chosen revision. When you need native operations, add the adapter
+under the target section shown in the guide. The macOS adapters use the Xcode
+command-line tools. The Windows guides use a Windows 11 desktop and the Rust
+MSVC toolchain.
 
-```toml
-desktop-actions = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<full-commit-sha>" }
-```
-
-Copy the Rust example from
-[Discover and plan actions](docs/actions/README.md#discover-and-plan-actions)
-into `src/main.rs` and run `cargo run`. It prints the catalog and a URL action
-plan for each platform. Planning runs with ordinary user permissions.
-
-For native operations, add the `-macos` or `-windows` package under the
-corresponding Cargo target section, as shown in each guide. The macOS adapters
-use the Xcode command-line tools. The Windows guides use a Windows 11 desktop
-and the Rust MSVC toolchain.
-
-Run `cargo doc -p desktop-actions --open` to browse the example's SDK API
-documentation. The guides link to the shared and native entry points for
-capabilities, inputs, and platform-specific behavior.
+Run `cargo doc -p PACKAGE --open` with the package name to browse its API
+documentation.
 
 ## Contributing
 

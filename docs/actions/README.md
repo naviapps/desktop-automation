@@ -7,14 +7,19 @@ permissions.
 
 ## Installation
 
-Select a [published revision](../../README.md#installation) and use it for all
-of the following dependencies. Portable planning and storage use only
-`desktop-actions`. Add the native dependency for each platform you run on.
+Create a [standalone Cargo project](../../README.md#installation) and choose a
+published revision. Add the shared crate under `[dependencies]` in `Cargo.toml`
+for portable planning and storage.
 
 ```toml
-[dependencies]
 desktop-actions = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
+```
 
+Run the [planning example](#discover-and-plan-actions) with this dependency.
+For native execution, add the adapter for your target platform at the same
+revision.
+
+```toml
 [target.'cfg(target_os = "macos")'.dependencies]
 desktop-actions-macos = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 

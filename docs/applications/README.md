@@ -9,21 +9,19 @@ sending shortcuts and running macOS Shortcuts.
 
 ## Installation
 
-Use the same full published commit in every Desktop Automation Git dependency.
-Replace `<FULL_PUBLISHED_COMMIT_SHA>` and keep the adapters your application uses.
-See the workspace
-[installation requirements](../../README.md#installation) for the Rust version
-and linker.
+Create a [standalone Cargo project](../../README.md#installation) and choose a
+published revision. Add the shared crate under `[dependencies]` in `Cargo.toml`
+for application identities and recorded observations.
 
 ```toml
-[package]
-name = "applications-example"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
 desktop-applications = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
+```
 
+Save the [shared example](#shared-application-identity-and-observation) as
+`src/main.rs` and run `cargo run`. For live application discovery and control,
+add the adapter for your target platform at the same revision.
+
+```toml
 [target.'cfg(target_os = "macos")'.dependencies]
 desktop-applications-macos = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 
@@ -31,8 +29,6 @@ desktop-applications-macos = { git = "https://github.com/naviapps/desktop-automa
 desktop-applications-windows = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
 
-From outside any Cargo workspace, run `cargo new --edition 2024 applications-example`.
-Enter the new directory and replace its `Cargo.toml` with the manifest above.
 On the indicated platform, save an example with `fn main()` as `src/main.rs`
 and run `cargo run`. To check the macOS opening helper on its own, save it as
 `src/lib.rs` and run `cargo check --lib`.

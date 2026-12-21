@@ -7,14 +7,19 @@ commands.
 
 ## Installation
 
-Add the shared crate and the native adapters for your target platforms. Use the
-same full published commit for every Desktop Automation crate in your
-application. See the [workspace installation guide](../../README.md#installation).
+Create a [standalone Cargo project](../../README.md#installation) and choose a
+published revision. Add the shared crate under `[dependencies]` in `Cargo.toml`
+for frame calculations and snapshot filtering.
 
 ```toml
-[dependencies]
 window-management = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
+```
 
+Save the [frame-planning example](#plan-a-window-frame) as `src/main.rs` and run
+`cargo run`. To work with live windows, add the adapter for your target platform
+at the same revision.
+
+```toml
 [target.'cfg(target_os = "macos")'.dependencies]
 window-management-macos = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 
@@ -22,7 +27,6 @@ window-management-macos = { git = "https://github.com/naviapps/desktop-automatio
 window-management-windows = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
 
-Save the frame-planning program as `src/main.rs` and run `cargo run`.
 For live integrations, use the helpers in the [macOS guide](macos.md) or
 [Windows examples](#windows). To check a helper on its own, save it as
 `src/lib.rs` and run `cargo check --lib` for its target platform.
