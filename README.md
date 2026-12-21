@@ -36,22 +36,28 @@ profile = "minimal"
 ```
 
 Put rustup's Cargo bin directory first on `PATH` for the current shell.
+On macOS or Linux, run the following commands.
 
 ```sh
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 cargo init --edition 2024
 ```
 
-On Windows, put `%USERPROFILE%\.cargo\bin` first in your shell's `Path`, or
-use the `bin` directory under `CARGO_HOME` if set. Then run the same `cargo init`
-command.
+On Windows, use the Rust MSVC toolchain and install its
+[C++ build tools and Windows SDK prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
+In PowerShell, run these commands from the example directory.
+
+```powershell
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$env:Path = "$(Join-Path $cargoHome 'bin');$env:Path"
+cargo init --edition 2024
+```
 
 Follow the installation section of the SDK guide above to add its shared
 dependency and run its portable example. Replace `<FULL_PUBLISHED_COMMIT_SHA>`
 with your chosen revision. When you need native operations, add the adapter
 under the target section shown in the guide. The macOS adapters use the Xcode
-command-line tools. The Windows guides use a Windows 11 desktop and the Rust
-MSVC toolchain.
+command-line tools. The Windows guides use a Windows 11 desktop.
 
 Run `cargo doc -p PACKAGE --open` with the package name to browse its API
 documentation.
