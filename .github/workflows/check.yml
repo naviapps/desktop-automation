@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    uses: naviapps/rust-sdk-tooling/.github/workflows/check-sdk.yml@874d4a391e895ca9983234cae0c63295d56fd68a
+    uses: naviapps/rust-sdk-tooling/.github/workflows/check-sdk.yml@b9685dd7a5e5b7df4f07714246fb1de773ec94f7
     with:
       platform: ${{ inputs.platform || 'all' }}
       macos-versions: '["26","27"]'

@@ -85,6 +85,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-actions-windows-acceptance-host"
+version = "0.1.0"
+dependencies = [
+ "desktop-actions",
+ "desktop-actions-windows",
+ "png",
+ "sdk-windows-capture",
+ "serde",
+ "serde_json",
+ "window-management",
+ "window-management-windows",
+ "windows-sys",
+]
+
+[[package]]
+name = "desktop-actions-windows-acceptance-target"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys",
+]
+
+[[package]]
 name = "desktop-applications"
 version = "0.1.0"
 dependencies = [
@@ -122,16 +146,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktop-applications-test-target"
-version = "0.1.0"
-dependencies = [
- "desktop-applications",
- "desktop-applications-windows",
- "serde_json",
- "windows-sys",
-]
-
-[[package]]
 name = "desktop-applications-windows"
 version = "0.1.0"
 dependencies = [
@@ -141,17 +155,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktop_acceptance"
+name = "desktop-applications-windows-acceptance"
 version = "0.1.0"
 dependencies = [
- "desktop-actions",
- "desktop-actions-windows",
- "png",
- "sdk-windows-capture",
- "serde",
+ "desktop-applications",
+ "desktop-applications-windows",
  "serde_json",
- "window-management",
- "window-management-windows",
  "windows-sys",
 ]
 
@@ -518,7 +527,7 @@ dependencies = [
 [[package]]
 name = "sdk-windows-capture"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=874d4a391e895ca9983234cae0c63295d56fd68a#874d4a391e895ca9983234cae0c63295d56fd68a"
+source = "git+https://github.com/naviapps/rust-sdk-tooling.git?rev=b9685dd7a5e5b7df4f07714246fb1de773ec94f7#b9685dd7a5e5b7df4f07714246fb1de773ec94f7"
 dependencies = [
  "windows-sys",
 ]
@@ -615,15 +624,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "test_owned_input_target"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows-sys",
 ]
 
 [[package]]

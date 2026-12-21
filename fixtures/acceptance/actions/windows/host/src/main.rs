@@ -127,7 +127,7 @@ fn entry() -> Result<()> {
     let owned_vm_artifacts =
         artifact_root.is_some() && env::var("VM_RUNNER_OWNED_VM").as_deref() == Ok("1");
     let executable = env::current_exe()?;
-    let target_exe = executable.with_file_name("test_owned_input_target.exe");
+    let target_exe = executable.with_file_name("desktop-actions-windows-acceptance-target.exe");
     require(
         target.is_absolute()
             && fs::symlink_metadata(&target_exe)?.is_file()

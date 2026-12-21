@@ -35,7 +35,7 @@ libc = "0.2"
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std"] }
-sdk-windows-capture = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "874d4a391e895ca9983234cae0c63295d56fd68a" }
+sdk-windows-capture = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 window-management = { path = "crates/window-management" }

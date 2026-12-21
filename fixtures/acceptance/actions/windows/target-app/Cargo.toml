@@ -1,5 +1,5 @@
 [package]
-name = "test_owned_input_target"
+name = "desktop-actions-windows-acceptance-target"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

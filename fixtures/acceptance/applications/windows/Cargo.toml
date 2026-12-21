@@ -1,10 +1,19 @@
 [package]
-name = "desktop-applications-test-target"
+name = "desktop-applications-windows-acceptance"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
+autobins = false
+
+[[bin]]
+name = "desktop-applications-windows-host"
+path = "src/bin/host.rs"
+
+[[bin]]
+name = "desktop-applications-windows-target"
+path = "src/main.rs"
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 desktop-applications.workspace = true

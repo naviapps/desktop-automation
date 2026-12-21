@@ -1,5 +1,5 @@
 [tooling]
-revision = "874d4a391e895ca9983234cae0c63295d56fd68a"
+revision = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7"
 
 [checks.rust_consumers.actions]
 git_url = "https://github.com/naviapps/desktop-automation.git"
@@ -43,11 +43,11 @@ check = [
 build = [
   "--profile",
   "windows-fixture",
-  "--package=desktop_acceptance",
-  "--package=test_owned_input_target",
+  "--package=desktop-actions-windows-acceptance-host",
+  "--package=desktop-actions-windows-acceptance-target",
 ]
-controller = "windows-fixture/desktop_acceptance.exe"
-target = "windows-fixture/test_owned_input_target.exe"
+controller = "windows-fixture/desktop-actions-windows-acceptance-host.exe"
+target = "windows-fixture/desktop-actions-windows-acceptance-target.exe"
 desktop_report = true
 allow_hosted_desktop = false
 detached_source = true
@@ -61,11 +61,11 @@ check = [
   "--package=desktop-applications-macos",
   "--package=desktop-applications-windows",
   "--package=desktop-applications-macos-acceptance",
-  "--package=desktop-applications-test-target",
+  "--package=desktop-applications-windows-acceptance",
 ]
-build = ["--package=desktop-applications-test-target"]
-controller = "debug/desktop-applications-windows-acceptance.exe"
-target = "debug/desktop-applications-test-target.exe"
+build = ["--package=desktop-applications-windows-acceptance"]
+controller = "debug/desktop-applications-windows-host.exe"
+target = "debug/desktop-applications-windows-target.exe"
 disable_incremental = true
 rust_consumer = true
 input_packages = [
