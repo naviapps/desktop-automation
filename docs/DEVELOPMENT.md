@@ -89,6 +89,7 @@ commit inside the owned worker for the complete gate.
 
 ```powershell
 mise run --skip-tools windows-acceptance -- --plan actions
+mise run --skip-tools rust-consumer -- --plan actions --windows-architecture x64
 mise run --skip-tools windows-acceptance -- --plan applications
 mise run --skip-tools windows-acceptance -- --plan window-management
 ```
@@ -110,7 +111,9 @@ The [actions controller](../fixtures/acceptance/actions/windows/host/src/main.rs
 exercises input, shell and capture behavior with controlled targets.
 The [window controller](../fixtures/acceptance/window-management/windows/controller/main.rs)
 exercises window geometry, state, point selection and close requests.
-The `applications` and `window-management` plans also check their installed Git consumers.
+The separate `rust-consumer` command runs the installed Desktop Actions client.
+The `applications` and `window-management` plans include their installed Git
+consumers.
 
 SDK Tooling writes receipts under `RUNNER_TEMP/sdk-acceptance` when
 `RUNNER_TEMP` is supplied, otherwise under `VM_RUNNER_ARTIFACTS_DIR` when set,
