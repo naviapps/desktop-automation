@@ -7,7 +7,7 @@ run from the repository root.
 
 ```sh
 mise trust mise.toml
-mise install
+mise install --include-task-tools
 mise exec -- cargo fetch --locked
 mise run check
 ```
