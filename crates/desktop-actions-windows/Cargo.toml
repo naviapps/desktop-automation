@@ -18,7 +18,7 @@ windows = { version = "=0.101.0", features = [
   "Win32_UI_Shell",
 ] }
 # ShellExecuteExW requires Registry because SHELLEXECUTEINFOW contains an HKEY.
-windows-sys = { version = "=0.101.0", features = [
+windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
