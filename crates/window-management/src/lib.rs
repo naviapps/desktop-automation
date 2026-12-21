@@ -11,5 +11,6 @@ pub use geometry::{Placement, Rect, center_preserving_size, preserving_relative_
 pub use requests::{
     CycleDirection, DisplayArea, DisplayTarget, MoveRequest, MovementPlan, PlacementRequest,
     movement_frame, movement_plan, normalized_inset, placement_frame,
+    placement_frame_rounding_grid_edges,
 };
 pub use snapshots::{SnapshotFilter, SnapshotIdentityMatch};

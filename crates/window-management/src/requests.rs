@@ -124,14 +124,39 @@ pub fn placement_frame(
     displays: &[Display],
     fallback: bool,
 ) -> Option<Rect> {
+    placement_frame_with_grid_rounding(request, window, displays, fallback, false)
+}
+
+/// Round the edges of a grid placement in physical pixels. Neighboring cells
+/// share a boundary and subpixel cells may have zero extent. Fill and centered
+/// placements retain continuous geometry.
+pub fn placement_frame_rounding_grid_edges(
+    request: PlacementRequest,
+    window: Rect,
+    displays: &[Display],
+    fallback: bool,
+) -> Option<Rect> {
+    placement_frame_with_grid_rounding(request, window, displays, fallback, true)
+}
+
+fn placement_frame_with_grid_rounding(
+    request: PlacementRequest,
+    window: Rect,
+    displays: &[Display],
+    fallback: bool,
+    round_grid_edges: bool,
+) -> Option<Rect> {
     let index = select_display(displays, request.display.target(window), fallback)?;
     let selected = &displays[index];
     let area = match request.area {
         DisplayArea::Full => selected.frame,
         DisplayArea::Visible => selected.visible_frame,
     };
-    let inset = normalized_inset(request.inset);
-    Some(request.placement.frame(area, inset))
+    Some(request.placement.frame_with_grid_rounding(
+        area,
+        normalized_inset(request.inset),
+        round_grid_edges,
+    ))
 }
 
 /// Resolve an adjacent-display move in the same coordinate space as the supplied display frames.

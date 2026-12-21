@@ -1,4 +1,116 @@
 use window_management::*;
+
+#[test]
+fn rounded_grid_placements_share_edges_at_positive_and_negative_origins() {
+    let cases: [(_, _, _, &[_]); 3] = [
+        (
+            0.0,
+            4,
+            0.0,
+            &[
+                (0, 1, 0.0, 342.0),
+                (1, 1, 342.0, 683.0),
+                (2, 1, 683.0, 1025.0),
+                (3, 1, 1025.0, 1366.0),
+                (1, 3, 342.0, 1366.0),
+            ],
+        ),
+        (
+            -1366.0,
+            20,
+            0.0,
+            &[(14, 1, -410.0, -342.0), (15, 1, -342.0, -273.0)],
+        ),
+        (
+            0.0,
+            4,
+            0.25,
+            &[(2, 1, 683.0, 1024.0), (3, 1, 1024.0, 1366.0)],
+        ),
+    ];
+    for (x, columns, inset, spans) in cases {
+        let area = Rect {
+            x,
+            y: -767.0,
+            width: 1366.0,
+            height: 767.0,
+        };
+        let displays = [Display {
+            frame: area,
+            visible_frame: area,
+            identifier: None,
+            is_main: true,
+        }];
+        for &(column, column_span, left, right) in spans {
+            for (row, top, bottom) in [(0, -767.0, -384.0), (1, -384.0, 0.0)] {
+                let request = PlacementRequest {
+                    placement: Placement::Grid {
+                        columns,
+                        rows: 2,
+                        column,
+                        row,
+                        column_span,
+                        row_span: 1,
+                    },
+                    display: DisplayTarget::Main {},
+                    area: DisplayArea::Visible,
+                    inset,
+                };
+                let frame =
+                    placement_frame_rounding_grid_edges(request, area, &displays, false).unwrap();
+                assert_eq!(
+                    frame,
+                    Rect {
+                        x: left,
+                        y: top,
+                        width: right - left,
+                        height: bottom - top,
+                    }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rounded_grid_can_collapse_subpixel_cells() {
+    let area = Rect {
+        x: -2.0,
+        y: -2.0,
+        width: 3.0,
+        height: 3.0,
+    };
+    let displays = [Display {
+        frame: area,
+        visible_frame: area,
+        identifier: None,
+        is_main: true,
+    }];
+    let request = PlacementRequest {
+        placement: Placement::Grid {
+            columns: 4,
+            rows: 4,
+            column: 1,
+            row: 1,
+            column_span: 1,
+            row_span: 1,
+        },
+        display: DisplayTarget::Main {},
+        area: DisplayArea::Visible,
+        inset: 0.5,
+    };
+    let frame = placement_frame_rounding_grid_edges(request, area, &displays, false).unwrap();
+    assert_eq!(
+        frame,
+        Rect {
+            x: -1.0,
+            y: -1.0,
+            width: 0.0,
+            height: 0.0,
+        }
+    );
+}
+
 #[test]
 fn request_json_round_trip_preserves_finite_coordinate_bits() {
     let coordinate = f64::from_bits(9_223_372_036_854_775_808.0_f64.to_bits() - 1);

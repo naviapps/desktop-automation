@@ -221,6 +221,9 @@ fn fill_foreground_window() -> Result<WindowSnapshot, Error> {
   Frame commands round coordinates to the nearest pixel and return a fresh
   snapshot with the actual, possibly constrained frame. The native geometry
   calls restore the caller's thread DPI context.
+- For grid placements, `place` rounds each boundary to the nearest pixel and
+  sizes the window between those boundaries. Adjacent cells share the same
+  boundary even when the grid divides a display into fractional pixel widths.
 - Use `set_state(identity, WindowState::Normal)` to restore, or
   `WindowState::Minimized` or `WindowState::Maximized` to change state.
   Maximizing can activate the window. The returned snapshot reflects immediate

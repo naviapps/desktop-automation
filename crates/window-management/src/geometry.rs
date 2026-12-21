@@ -123,6 +123,26 @@ fn grid_proportion(extent: f64, part: i64, count: i64) -> f64 {
         extent * (part / count)
     }
 }
+
+fn grid_axis(
+    origin: f64,
+    extent: f64,
+    start: i64,
+    span: i64,
+    count: i64,
+    round_edges: bool,
+) -> (f64, f64) {
+    let first = origin + grid_proportion(extent, start, count);
+    if round_edges {
+        // Compute both edges by grid index so adjoining spans share the same pixel.
+        let last = origin + grid_proportion(extent, start + span, count);
+        let first = first.round();
+        (first, last.round() - first)
+    } else {
+        (first, grid_proportion(extent, span, count))
+    }
+}
+
 impl Placement {
     /// Canonical executable values, also used by storage and language adapters.
     pub fn normalized(self) -> Self {
@@ -160,6 +180,15 @@ impl Placement {
     }
     /// Resolve finite geometry after normalizing bounds and clamping the uniform inset.
     pub fn frame(self, bounds: Rect, inset: f64) -> Rect {
+        self.frame_with_grid_rounding(bounds, inset, false)
+    }
+
+    pub(crate) fn frame_with_grid_rounding(
+        self,
+        bounds: Rect,
+        inset: f64,
+        round_grid_edges: bool,
+    ) -> Rect {
         let mut a = bounds.normalized();
         // Clamp the combined inset before halving so a subnormal dimension can collapse exactly.
         let reduction = clamp(2.0 * inset, a.width.min(a.height));
@@ -189,12 +218,17 @@ impl Placement {
                 row,
                 column_span,
                 row_span,
-            } => Rect {
-                x: a.x + grid_proportion(a.width, column, columns),
-                y: a.y + grid_proportion(a.height, row, rows),
-                width: grid_proportion(a.width, column_span, columns),
-                height: grid_proportion(a.height, row_span, rows),
-            },
+            } => {
+                let (x, width) =
+                    grid_axis(a.x, a.width, column, column_span, columns, round_grid_edges);
+                let (y, height) = grid_axis(a.y, a.height, row, row_span, rows, round_grid_edges);
+                Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                }
+            }
         }
         .normalized()
     }

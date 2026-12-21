@@ -418,8 +418,13 @@ pub fn place(
     let _dpi = DpiContext::enter()?;
     let (_, current_frame) = capture_frame(value)?;
     let displays = read_displays()?;
-    let frame = window_management::placement_frame(request, current_frame, &displays, fallback)
-        .ok_or(Error::Unavailable)?;
+    let frame = window_management::placement_frame_rounding_grid_edges(
+        request,
+        current_frame,
+        &displays,
+        fallback,
+    )
+    .ok_or(Error::Unavailable)?;
     write_frame(value, frame)
 }
 /// Move a captured window between displays without changing the global DPI context.
