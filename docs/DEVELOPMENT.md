@@ -107,7 +107,7 @@ mise run --skip-tools windows-acceptance -- --plan actions --desktop
 mise run --skip-tools windows-acceptance -- --plan window-management --desktop
 ```
 
-The [actions controller](../fixtures/acceptance/actions/windows/host/src/main.rs)
+The [actions controller](../fixtures/acceptance/actions/windows/host/src/controller.rs)
 exercises input, shell and capture behavior with controlled targets.
 The [window controller](../fixtures/acceptance/window-management/windows/controller/main.rs)
 exercises window geometry, state, point selection and close requests.
