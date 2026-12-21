@@ -53,7 +53,8 @@ mod macos {
         }
 
         let selection = PathBuf::from(
-            env::var_os("VM_RUNNER_SOURCE_FILES").ok_or("Missing VM Runner source selection")?,
+            env::var_os("VM_RUNNER_SOURCE_FILES")
+                .ok_or("Missing VM Job Runner source selection")?,
         )
         .canonicalize()?;
         let source = selection.parent().ok_or("Missing source directory")?;
