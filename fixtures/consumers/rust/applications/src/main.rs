@@ -15,8 +15,12 @@ use desktop_applications_macos as _;
 #[cfg(target_os = "macos")]
 fn check_macos_discovery() {
     use desktop_applications_macos::{
-        current_application, current_running_application, running_application, snapshot,
+        MainThreadMarker, current_application, current_running_application,
+        observe_resource_changes, running_application, snapshot,
     };
+
+    let main = MainThreadMarker::new().expect("run on the main thread");
+    assert!(observe_resource_changes(main, None, None, |_| {}).is_none());
 
     let process_id = std::process::id();
     let current = snapshot(&current_running_application());

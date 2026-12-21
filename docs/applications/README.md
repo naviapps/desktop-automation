@@ -26,7 +26,6 @@ desktop-applications = { git = "https://github.com/naviapps/desktop-automation.g
 
 [target.'cfg(target_os = "macos")'.dependencies]
 desktop-applications-macos = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
-objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 desktop-applications-windows = { git = "https://github.com/naviapps/desktop-automation.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
@@ -37,7 +36,7 @@ Enter the new directory and replace its `Cargo.toml` with the manifest above.
 On the indicated platform, save an example with `fn main()` as `src/main.rs`
 and run `cargo run`. To check the macOS opening helper on its own, save it as
 `src/lib.rs` and run `cargo check --lib`.
-The macOS examples use `objc2` for AppKit's main-thread marker.
+The macOS adapter exports `MainThreadMarker` for its main-thread APIs.
 The shared and native error types implement `std::error::Error` for standard
 Rust error propagation.
 
@@ -166,10 +165,9 @@ Pass a bundle identifier as an argument to look up a different application.
 
 ```rust
 use desktop_applications_macos::{
-    ApplicationResources, NSApplicationActivationPolicy, NSWorkspace, frontmost_application,
-    running_applications,
+    ApplicationResources, MainThreadMarker, NSApplicationActivationPolicy, NSWorkspace,
+    frontmost_application, running_applications,
 };
-use objc2::MainThreadMarker;
 
 fn main() {
     let main = MainThreadMarker::new().expect("run on the main thread");
@@ -253,10 +251,10 @@ handle for this opening.
 
 ```rust
 use desktop_applications_macos::{
-    ApplicationOpeningError, ApplicationOpeningRequest, ApplicationOpeningTarget, NSWorkspace,
-    NSWorkspaceOpenConfiguration, request_application_opening, resolve_application_opening,
+    ApplicationOpeningError, ApplicationOpeningRequest, ApplicationOpeningTarget, MainThreadMarker,
+    NSWorkspace, NSWorkspaceOpenConfiguration, request_application_opening,
+    resolve_application_opening,
 };
-use objc2::MainThreadMarker;
 use std::sync::Arc;
 
 pub fn open_registered(

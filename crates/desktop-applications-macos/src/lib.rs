@@ -5,6 +5,7 @@ use desktop_applications::{
     ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
     select_display_name,
 };
+pub use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 pub use objc2_app_kit::{
     NSApplicationActivationPolicy, NSImage, NSRunningApplication, NSWorkspace,
