@@ -26,7 +26,7 @@ pub use result::{
 pub use sequence::{ActionSequence, SequenceActionResult, SequenceFailureBehavior, SequenceStatus};
 pub use system_key::SystemKey;
 
-pub use text_input::{TextInputEvaluation, TextInputIssue, TextInputRequest};
+pub use text_input::{TextInputEvaluation, TextInputIssue, TextInputRequest, evaluate_text_input};
 
 /// WindowManagement values used by action inputs and plans.
 pub use window_management::{

@@ -82,13 +82,29 @@ Use `Capabilities` to decide whether to ask for confirmation or allow retries.
 
 ## Validate draft input
 
-Use [`TextInputRequest::evaluate`](../../crates/desktop-actions/src/text_input.rs)
-for text fields. Supply the stable identifier, raw text, platform, and any known
-Shortcut names or directory observation. The result provides normalized and
-confirmed values, a typed issue and `can_confirm`. Keep the host's draft until
-the user confirms. For a folder field, `evaluate_with_directory_lookup` can
-call your directory resolver once with the normalized path when the request is
-valid and there is no prior observation.
+Use [`evaluate_text_input`](../../crates/desktop-actions/src/text_input.rs) for
+text fields. It borrows the draft text and any known Shortcut names. The result
+provides normalized and confirmed values, a typed issue and `can_confirm`.
+Keep the host's draft until the user confirms. For a valid folder field, the
+evaluator can call your directory resolver once with the normalized path.
+
+```rust
+use desktop_actions::{ActionKind, Platform, evaluate_text_input};
+
+let shortcuts = [String::from("Morning routine")];
+let evaluation = evaluate_text_input(
+    ActionKind::RunShortcut,
+    "  MORNING ROUTINE  ",
+    Platform::Macos,
+    shortcuts.iter().map(String::as_str),
+    |_| None,
+).expect("a text action");
+assert!(evaluation.can_confirm);
+assert_eq!(evaluation.confirmed_value, "Morning routine");
+```
+
+[`TextInputRequest::evaluate`](../../crates/desktop-actions/src/text_input.rs)
+also accepts an owned request with a stable identifier and optional observations.
 
 For explicit keyboard shortcuts, [`parse_shortcut`](../../crates/desktop-actions/src/keyboard.rs)
 parses physical US-ANSI positions into USB HID usages. Meta means Command on

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use desktop_actions::{
     ActionInput, ActionKind, ActionRequest, DisplayArea, DisplayTarget, ENVELOPE_VERSION,
     ErrorCode, Method, Permission, PermissionHint, PermissionReason, Placement, PlacementRequest,
-    Plan, Platform, Step,
+    Plan, Platform, Step, evaluate_text_input,
 };
 #[cfg(all(feature = "native", target_os = "macos"))]
 use desktop_actions_macos::{ActionRun, AdvanceOutcome, Dispatch, RunOutcome};
@@ -71,6 +71,20 @@ fn main() {
 
     assert_eq!(ErrorCode::AppleScriptFailed.as_str(), "apple-script-failed");
 
+    let shortcuts = [String::from("Cafe\u{301}"), String::from("Café")];
+    let draft = "  CAFE\u{301}  ";
+    let evaluation = evaluate_text_input(
+        ActionKind::RunShortcut,
+        draft,
+        Platform::Macos,
+        shortcuts.iter().map(String::as_str),
+        |_| unreachable!("a Shortcut does not look up a directory"),
+    )
+    .expect("evaluate a Shortcut draft");
+    assert_eq!(evaluation.normalized_value, "CAFE\u{301}");
+    assert_eq!(evaluation.confirmed_value, "Cafe\u{301}");
+    assert!(evaluation.can_confirm);
+
     #[cfg(all(feature = "native", target_os = "macos"))]
     {
         check_macos_invalid_input();
@@ -82,7 +96,9 @@ fn main() {
     #[cfg(all(feature = "native", windows))]
     check_windows_invalid_input();
 
-    println!("Desktop Actions consumer passed saved action round-trip and platform planning.");
+    println!(
+        "Desktop Actions consumer passed saved action round-trip, platform planning and text input evaluation."
+    );
     #[cfg(all(feature = "native", any(target_os = "macos", windows)))]
     println!("Desktop Actions consumer passed native adapter outcome checks.");
 }

@@ -49,60 +49,80 @@ impl TextInputRequest {
         self,
         lookup: impl FnOnce(&str) -> Option<bool>,
     ) -> Option<TextInputEvaluation> {
-        let descriptor = ActionKind::descriptor_for_identifier(&self.identifier)?;
-        if descriptor.input_descriptor.shape != InputShape::String {
-            return None;
-        }
-        let mut result = TextInputEvaluation {
+        evaluate_text_input(
+            ActionKind::from_identifier(&self.identifier)?,
+            &self.value,
+            self.platform,
+            self.shortcuts
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(String::as_str),
+            |path| self.directory_exists.or_else(|| lookup(path)),
+        )
+    }
+}
+
+/// Evaluate borrowed draft text and observed Shortcut names for a text action.
+/// An empty iterator leaves the Shortcut list unobserved. The directory lookup
+/// runs at most once with the normalized path of a valid folder request.
+pub fn evaluate_text_input<'a>(
+    kind: ActionKind,
+    value: &str,
+    platform: Platform,
+    shortcuts: impl Iterator<Item = &'a str> + Clone,
+    lookup: impl FnOnce(&str) -> Option<bool>,
+) -> Option<TextInputEvaluation> {
+    let descriptor = kind.descriptor();
+    if descriptor.input_descriptor.shape != InputShape::String {
+        return None;
+    }
+    let Ok(value) = ActionInput::normalized_text(value) else {
+        return Some(TextInputEvaluation {
             normalized_value: String::new(),
             confirmed_value: String::new(),
             issue: None,
             can_confirm: false,
-        };
-        let Ok(value) = ActionInput::normalize_owned_text(self.value) else {
-            return Some(result);
-        };
-        result.confirmed_value = value.clone();
-        result.normalized_value = value;
-        let value = result.normalized_value.as_str();
-        match check_text_action(descriptor.name, value, self.platform) {
-            Err(ActionRejection::Unsupported) => {
-                result.issue = Some(TextInputIssue::UnsupportedPlatform);
+        });
+    };
+    let mut confirmed_value = value;
+    let issue = match check_text_action(kind, value, platform) {
+        Err(ActionRejection::Unsupported) => Some(TextInputIssue::UnsupportedPlatform),
+        Err(ActionRejection::Invalid(_)) => Some(match descriptor.input_form {
+            InputForm::Url => TextInputIssue::InvalidUrl,
+            InputForm::KeyboardShortcut => TextInputIssue::InvalidKeyboardShortcut,
+            _ => TextInputIssue::InvalidInput,
+        }),
+        Ok(()) => match descriptor.input_form {
+            InputForm::Folder => {
+                (lookup(value) == Some(false)).then_some(TextInputIssue::DirectoryUnavailable)
             }
-            Err(ActionRejection::Invalid(_)) => {
-                result.issue = Some(match descriptor.input_form {
-                    InputForm::Url => TextInputIssue::InvalidUrl,
-                    InputForm::KeyboardShortcut => TextInputIssue::InvalidKeyboardShortcut,
-                    _ => TextInputIssue::InvalidInput,
-                });
-            }
-            Ok(()) => match descriptor.input_form {
-                InputForm::Folder => {
-                    if self.directory_exists.or_else(|| lookup(value)) == Some(false) {
-                        result.issue = Some(TextInputIssue::DirectoryUnavailable);
-                    }
-                }
-                InputForm::Shortcut => {
-                    if let Some(names) = self.shortcuts.filter(|names| {
-                        !names.is_empty() && !names.iter().any(|name| name == value)
-                    }) {
-                        let folded = value.to_lowercase();
-                        let mut matches = names
-                            .into_iter()
-                            .filter(|name| name.to_lowercase() == folded);
-                        match matches.next() {
-                            None => result.issue = Some(TextInputIssue::ShortcutNotFound),
-                            Some(first) if matches.any(|name| name != first) => {
-                                result.issue = Some(TextInputIssue::AmbiguousShortcut);
-                            }
-                            Some(first) => result.confirmed_value = first,
+            InputForm::Shortcut => {
+                let mut names = shortcuts.peekable();
+                if names.peek().is_some() && !names.clone().any(|name| name == value) {
+                    let folded = value.to_lowercase();
+                    let mut matches = names.filter(|name| name.to_lowercase() == folded);
+                    match matches.next() {
+                        None => Some(TextInputIssue::ShortcutNotFound),
+                        Some(first) if matches.any(|name| name != first) => {
+                            Some(TextInputIssue::AmbiguousShortcut)
+                        }
+                        Some(first) => {
+                            confirmed_value = first;
+                            None
                         }
                     }
+                } else {
+                    None
                 }
-                _ => {}
-            },
-        }
-        result.can_confirm = result.issue.is_none();
-        Some(result)
-    }
+            }
+            _ => None,
+        },
+    };
+    Some(TextInputEvaluation {
+        normalized_value: value.to_owned(),
+        confirmed_value: confirmed_value.to_owned(),
+        issue,
+        can_confirm: issue.is_none(),
+    })
 }
