@@ -70,9 +70,8 @@ standalone Git consumer checks, native acceptance and distribution validation.
 ## License
 
 [MIT](LICENSE). Keep the included notices with redistributed artifacts.
-[Third-party notices](ThirdParty/) include the original
-[App Runtime Kit license](ThirdParty/app-runtime-kit/LICENSE) and the
-[registry notice manifest](ThirdParty/registry-upstream-notices.json) that
-records the retained license texts, package archives and source revisions.
+The [registry notice manifest](ThirdParty/registry-upstream-notices.json)
+records the retained third-party license texts, package archives and source
+revisions.
 The selected objc2 packages are used under their
 [MIT terms](ThirdParty/RegistryUpstream/objc2-upstream/LICENSE-MIT.txt).
