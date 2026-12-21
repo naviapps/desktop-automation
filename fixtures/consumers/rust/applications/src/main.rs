@@ -15,8 +15,9 @@ use desktop_applications_macos as _;
 #[cfg(target_os = "macos")]
 fn check_macos_discovery() {
     use desktop_applications_macos::{
-        MainThreadMarker, current_application, current_running_application,
-        observe_resource_changes, running_application, snapshot,
+        MainThreadMarker, RegularApplicationLabel, current_application,
+        current_running_application, observe_resource_changes,
+        ordered_unique_regular_application_labels, running_application, snapshot,
     };
 
     let main = MainThreadMarker::new().expect("run on the main thread");
@@ -38,6 +39,20 @@ fn check_macos_discovery() {
         assert!(!found.terminated);
     }
     assert!(running_application(0).is_none());
+
+    let rows = [
+        ("com.example.Edit", "Editor 10"),
+        ("com.example.Café", " "),
+        ("com.example.Cafe\u{301}", "Editor 2"),
+    ]
+    .map(|(identifier, name)| RegularApplicationLabel {
+        bundle_identifier: identifier.into(),
+        display_name: name.into(),
+    });
+    let picker = ordered_unique_regular_application_labels(rows.into());
+    assert_eq!(picker.len(), 2);
+    assert_eq!(picker[0].bundle_identifier, "com.example.Cafe\u{301}");
+    assert_eq!(picker[0].display_name, "Editor 2");
 }
 
 #[cfg(target_os = "macos")]

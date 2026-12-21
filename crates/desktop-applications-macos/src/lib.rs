@@ -21,6 +21,7 @@ mod events;
 mod instance;
 mod opening;
 mod opening_request;
+mod picker_labels;
 mod resources;
 mod running_changes;
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub use opening::{
     installed_application_url_by_name, request_application_opening, resolve_application_opening,
 };
 pub use opening_request::ApplicationOpeningRequest;
+pub use picker_labels::ordered_unique_regular_application_labels;
 pub use resources::ApplicationResources;
 pub use running_changes::RunningApplicationChanges;
 

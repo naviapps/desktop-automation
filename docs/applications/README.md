@@ -191,7 +191,7 @@ fn main() {
 | Use case                    | API and behavior                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | List running apps           | `running_applications` returns live snapshots in workspace order. Pass `None` to include all activation policies.                                                                                                                                                                                                                                           |
-| Build an application picker | `regular_application_labels` supplies entries with both the bundle identifier and display name, in workspace order. The host can sort or deduplicate them.                                                                                                                                                                                                  |
+| Build an application picker | `regular_application_labels` supplies the bundle identifier and display name in workspace order. Pass the rows to `ordered_unique_regular_application_labels` for one entry per bundle in localized picker order.                                                                                                                                           |
 | Look up a process           | `current_application`, `running_application(pid)` and `running_applications_with_bundle_identifier` return snapshots. AppKit can omit a command-line process from PID lookup.                                                                                                                                                                               |
 | Read one field              | `frontmost_application_bundle_identifier` gives the frontmost app's bundle ID. `running_display_name_with_bundle_identifier` takes a maximum UTF-8 byte length and returns the first usable running name that fits.                                                                                                                                         |
 | Find an installation        | `installed_application_url` returns the preferred registration. `installed_application_urls` lists registrations in workspace order. `installed_application_url_by_name` checks supplied directories. Use `bundle_metadata::selected_bundle_at_url` to read a user-selected bundle and `bundle_metadata::installed_name_at_url` to read installed metadata. |
@@ -223,6 +223,10 @@ schedule a refresh. Call `regular_application_labels()` on the observer on the
 main thread for the initial list and after signals. That method reconciles the
 workspace membership and activation-policy observations before reading labels.
 Keep and drop the observer on the main thread.
+
+The picker helper accepts rows from the workspace or the observer. It groups
+canonically equivalent bundle identifiers case-sensitively, favors nonblank
+display names and keeps the original identifier and name on the selected row.
 
 Use `observe_resource_changes` if you maintain a separate cache and need
 workspace or locale invalidation notifications.
