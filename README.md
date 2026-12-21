@@ -18,12 +18,25 @@ Git dependencies. Use the same full
 for every Desktop Automation crate in your application so shared types come
 from the same Cargo source. Read the SDK guides at the revision you pin.
 
-To try any SDK independently, create a project from a directory outside the
+To try any SDK independently, create a directory outside the
 SDK checkout and any existing Cargo workspace.
 
 ```sh
-cargo new --edition 2024 automation-example
+mkdir automation-example
 cd automation-example
+```
+
+With rustup, save a `rust-toolchain.toml` with the Rust release [pinned by the
+SDK revision](rust-toolchain.toml) before initializing the project.
+
+```toml
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+```
+
+```sh
+cargo init --edition 2024
 ```
 
 Follow the installation section of the SDK guide above to add its shared
