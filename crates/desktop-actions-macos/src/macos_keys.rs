@@ -1,5 +1,7 @@
 mod layout;
 
+pub use layout::key_display_text;
+
 pub(super) mod native {
     use super::layout::KeyboardLayout;
     use desktop_actions::ModifierFlags;

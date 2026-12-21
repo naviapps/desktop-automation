@@ -13,6 +13,8 @@ pub mod system_events_readiness;
 
 #[cfg(target_os = "macos")]
 pub use global_hot_key::{GlobalHotKey, GlobalHotKeyError};
+#[cfg(target_os = "macos")]
+pub use macos_keys::key_display_text;
 pub use run::{
     ActionRun, AdvanceOutcome, Dispatch, DispatchError, RunOutcome, RunReport, StepInfo,
 };

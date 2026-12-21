@@ -45,8 +45,9 @@ checkout to retain results.
 | `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Identity, stale-target rejection, resource cache and native adapter queries |
 | `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Geometry, display selection and native adapter queries                      |
 
-The macOS hotkey check in `actions` links registration and cleanup. Exercise
-live registration and event delivery in an owned graphical session.
+The macOS `actions` consumer links hotkey registration and cleanup and looks
+up a key's display text. Exercise live registration and event delivery in an
+owned graphical session.
 
 ## macOS acceptance
 

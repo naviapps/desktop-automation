@@ -262,6 +262,11 @@ binding stays on the physical key across input-source changes. The host chooses
 the binding, displays its label, and owns recording, persistence, and handling
 of keys in its own menu-tracking loop.
 
+Use `desktop_actions_macos::key_display_text(key)` on the main thread to
+display an unmodified key. It tries the current keyboard layout and then the
+system's ASCII-capable layout. If neither supplies display text, use a label
+chosen by your application. The returned string can contain multiple characters.
+
 A combination can be registered once per process. Other applications can
 register the same combination. Keep the current handle if the requested binding
 is unchanged. To change the binding, register the new combination before

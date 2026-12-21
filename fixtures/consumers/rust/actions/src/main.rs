@@ -75,6 +75,7 @@ fn main() {
         check_window_placement_dispatch(&action, request);
         check_guarded_editing_dispatch();
         check_macos_hotkey_linkage();
+        check_macos_key_display();
     }
     #[cfg(all(feature = "native", windows))]
     check_windows_invalid_input();
@@ -95,6 +96,14 @@ fn check_macos_hotkey_linkage() {
         Ok(())
     };
     std::hint::black_box(register_and_release);
+}
+
+#[cfg(all(feature = "native", target_os = "macos"))]
+fn check_macos_key_display() {
+    // An isolated consumer may have no current keyboard layout.
+    if let Some(label) = desktop_actions_macos::key_display_text(0x00) {
+        assert!(!label.is_empty());
+    }
 }
 
 #[cfg(all(feature = "native", target_os = "macos"))]
