@@ -14,9 +14,15 @@ excluded_packages = [
   "window-management-windows",
 ]
 
-[checks.rust_consumers.actions.rust_modes.native]
-features = ["native"]
-packages = ["desktop-actions", "desktop-actions-macos", "desktop-actions-windows"]
+[checks.rust_consumers.actions.rust_modes.macos]
+features = ["macos"]
+packages = ["desktop-actions", "desktop-actions-macos"]
+excluded_packages = ["desktop-applications-windows", "window-management-windows"]
+
+[checks.rust_consumers.actions.rust_modes.windows]
+features = ["windows"]
+packages = ["desktop-actions", "desktop-actions-windows"]
+excluded_packages = ["desktop-applications-macos", "window-management-macos"]
 
 [checks.rust_consumers.applications]
 git_url = "https://github.com/naviapps/desktop-automation.git"
@@ -25,40 +31,44 @@ rust_packages = [
   "desktop-applications-macos",
   "desktop-applications-windows",
 ]
+rust_excluded_package_affixes = [
+  { prefix = "desktop-actions-", suffix = "macos" },
+  { prefix = "desktop-actions-", suffix = "windows" },
+  { prefix = "window-management-", suffix = "macos" },
+  { prefix = "window-management-", suffix = "windows" },
+]
 
 [checks.rust_consumers.applications.rust_modes.portable]
 packages = ["desktop-applications"]
-excluded_packages = [
-  "desktop-actions-macos",
-  "desktop-actions-windows",
-  "window-management-macos",
-  "window-management-windows",
-]
 
-[checks.rust_consumers.applications.rust_modes.native]
-features = ["native"]
-packages = [
-  "desktop-applications",
-  "desktop-applications-macos",
-  "desktop-applications-windows",
-]
+[checks.rust_consumers.applications.rust_modes.macos]
+features = ["macos"]
+packages = ["desktop-applications", "desktop-applications-macos"]
+
+[checks.rust_consumers.applications.rust_modes.windows]
+features = ["windows"]
+packages = ["desktop-applications", "desktop-applications-windows"]
 
 [checks.rust_consumers.window-management]
 git_url = "https://github.com/naviapps/desktop-automation.git"
 rust_packages = ["window-management", "window-management-macos", "window-management-windows"]
+rust_excluded_package_affixes = [
+  { prefix = "desktop-actions-", suffix = "macos" },
+  { prefix = "desktop-actions-", suffix = "windows" },
+  { prefix = "desktop-applications-", suffix = "macos" },
+  { prefix = "desktop-applications-", suffix = "windows" },
+]
 
 [checks.rust_consumers.window-management.rust_modes.portable]
 packages = ["window-management"]
-excluded_packages = [
-  "desktop-actions-macos",
-  "desktop-actions-windows",
-  "desktop-applications-macos",
-  "desktop-applications-windows",
-]
 
-[checks.rust_consumers.window-management.rust_modes.native]
-features = ["native"]
-packages = ["window-management", "window-management-macos", "window-management-windows"]
+[checks.rust_consumers.window-management.rust_modes.macos]
+features = ["macos"]
+packages = ["window-management", "window-management-macos"]
+
+[checks.rust_consumers.window-management.rust_modes.windows]
+features = ["windows"]
+packages = ["window-management", "window-management-windows"]
 
 [checks.windows_rust.actions]
 name = "desktop-actions-windows"

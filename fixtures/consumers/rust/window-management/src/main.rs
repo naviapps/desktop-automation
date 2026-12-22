@@ -3,10 +3,10 @@ use window_management::{
     SnapshotFilter, index_containing_point, placement_frame, select_display,
 };
 
-// The native fixture enables both adapters on every platform.
-#[cfg(all(feature = "native", not(target_os = "macos")))]
+// Keep the selected adapter dependency in foreign-platform compile checks.
+#[cfg(all(feature = "macos", not(target_os = "macos")))]
 use window_management_macos as _;
-#[cfg(all(feature = "native", not(windows)))]
+#[cfg(all(feature = "windows", not(windows)))]
 use window_management_windows as _;
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -95,16 +95,16 @@ fn main() {
         placement_frame(removed, window, &displays, true),
         Some(rect(400.0, 50.0, 390.0, 540.0))
     );
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(all(feature = "macos", target_os = "macos"))]
     check_macos_window_management();
-    #[cfg(all(feature = "native", windows))]
+    #[cfg(all(feature = "windows", windows))]
     check_windows_window_management();
     println!(
         "Standalone Rust Git WindowManagement consumer passed placement and display selection."
     );
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_window_management() {
     use std::time::Instant;
 
@@ -190,7 +190,7 @@ fn check_macos_window_management() {
     }
 }
 
-#[cfg(all(feature = "native", windows))]
+#[cfg(all(feature = "windows", windows))]
 fn check_windows_window_management() {
     use window_management_windows::{Error, WindowIdentity, hit_test, request_close};
 

@@ -8,4 +8,5 @@ publish = false
 resolver = "3"
 
 [features]
-native = ["dep:window-management-macos", "dep:window-management-windows"]
+macos = ["dep:window-management-macos"]
+windows = ["dep:window-management-windows"]

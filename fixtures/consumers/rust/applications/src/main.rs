@@ -4,11 +4,11 @@ use desktop_applications::{
     ApplicationIdentifier, ApplicationResourceCache, ApplicationResourceIdentity,
     ApplicationSnapshot, IdentifierKind, ProcessIdentity, ValidationError, validate_target,
 };
-// The native fixture enables the macOS adapter on every platform.
-#[cfg(all(feature = "native", not(target_os = "macos")))]
+// Keep the adapter dependency in the foreign-platform compile check.
+#[cfg(all(feature = "macos", not(target_os = "macos")))]
 use desktop_applications_macos as _;
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_discovery() {
     use desktop_applications_macos::{
         MainThreadMarker, RegularApplicationLabel, current_application,
@@ -51,7 +51,7 @@ fn check_macos_discovery() {
     assert_eq!(picker[0].display_name, "Editor 2");
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_errors() {
     use desktop_applications::RegistrationFailure;
     use desktop_applications_macos::{ApplicationControlError, ApplicationOpeningError};
@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(invalidation, ["fixture-value"]);
     assert_eq!(cache.admit(generation, "stale"), Err("stale"));
 
-    #[cfg(feature = "native")]
+    #[cfg(feature = "windows")]
     {
         use desktop_applications_windows::{
             ExecutablePathError, normalize_executable_path, same_executable_path_key,
@@ -135,21 +135,34 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(all(feature = "macos", target_os = "macos"))]
     {
         check_macos_discovery();
         check_macos_errors();
     }
 
-    #[cfg(all(feature = "native", windows))]
+    #[cfg(all(feature = "windows", windows))]
     {
         use desktop_applications_windows::{Error as WindowsError, application};
+
+        let process_id = std::process::id();
+        let current = application(process_id)?;
+        assert_eq!(current.identity.process_id, process_id);
+        current.identity.validate()?;
+        assert!(!current.terminated);
+        let identifier = current
+            .identifier
+            .expect("the consumer has an executable path");
+        assert_eq!(identifier.kind, IdentifierKind::Executable);
+        assert!(std::path::Path::new(&identifier.value).is_absolute());
 
         let error: Box<dyn Error> = application(0)
             .expect_err("zero process ID is invalid")
             .into();
         assert_eq!(error.downcast_ref(), Some(&WindowsError::InvalidInput));
-        println!("Native Rust Windows application lookup rejected a zero process ID.");
+        println!(
+            "Native Rust Windows application lookup inspected the consumer and rejected a zero process ID."
+        );
     }
 
     println!(

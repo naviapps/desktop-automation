@@ -8,4 +8,5 @@ publish = false
 resolver = "3"
 
 [features]
-native = ["dep:desktop-actions-macos", "dep:desktop-actions-windows"]
+macos = ["dep:desktop-actions-macos"]
+windows = ["dep:desktop-actions-windows"]

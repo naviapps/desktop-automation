@@ -5,8 +5,12 @@ use desktop_actions::{
     ErrorCode, Method, Permission, PermissionHint, PermissionReason, Placement, PlacementRequest,
     Plan, Platform, Step, evaluate_text_input,
 };
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", not(target_os = "macos")))]
+use desktop_actions_macos as _;
+#[cfg(all(feature = "macos", target_os = "macos"))]
 use desktop_actions_macos::{ActionRun, AdvanceOutcome, Dispatch, RunOutcome};
+#[cfg(all(feature = "windows", not(windows)))]
+use desktop_actions_windows as _;
 
 fn main() {
     let request = PlacementRequest {
@@ -85,7 +89,7 @@ fn main() {
     assert_eq!(evaluation.confirmed_value, "Cafe\u{301}");
     assert!(evaluation.can_confirm);
 
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(all(feature = "macos", target_os = "macos"))]
     {
         check_macos_invalid_input();
         check_window_placement_dispatch(&action, request);
@@ -93,17 +97,20 @@ fn main() {
         check_macos_hotkey_linkage();
         check_macos_key_display();
     }
-    #[cfg(all(feature = "native", windows))]
+    #[cfg(all(feature = "windows", windows))]
     check_windows_invalid_input();
 
     println!(
         "Desktop Actions consumer passed saved action round-trip, platform planning and text input evaluation."
     );
-    #[cfg(all(feature = "native", any(target_os = "macos", windows)))]
+    #[cfg(any(
+        all(feature = "macos", target_os = "macos"),
+        all(feature = "windows", windows)
+    ))]
     println!("Desktop Actions consumer passed native adapter outcome checks.");
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_hotkey_linkage() {
     use desktop_actions_macos::{GlobalHotKey, GlobalHotKeyError};
 
@@ -116,7 +123,7 @@ fn check_macos_hotkey_linkage() {
     std::hint::black_box(register_and_release);
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_key_display() {
     // An isolated consumer may have no current keyboard layout.
     if let Some(label) = desktop_actions_macos::key_display_text(0x00) {
@@ -124,7 +131,7 @@ fn check_macos_key_display() {
     }
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_macos_invalid_input() {
     use desktop_actions::{ActionResult, ExecutionError};
 
@@ -152,7 +159,7 @@ fn check_macos_invalid_input() {
     assert_eq!(&outcome.final_result, report.outcome.final_result());
 }
 
-#[cfg(all(feature = "native", windows))]
+#[cfg(all(feature = "windows", windows))]
 fn check_windows_invalid_input() {
     use desktop_actions::ActionResult;
     use desktop_actions_windows::execute;
@@ -172,7 +179,7 @@ fn check_windows_invalid_input() {
     assert!(execute(&action, &AtomicBool::new(true)).is_none());
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementRequest) {
     use desktop_actions::{ActionResult, MacosPrerequisite, SkipReason};
     use desktop_actions_macos::DispatchError;
@@ -213,7 +220,7 @@ fn check_window_placement_dispatch(action: &ActionRequest, request: PlacementReq
     assert_eq!(run.report().unwrap().outcome.final_result(), &unavailable);
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 fn check_guarded_editing_dispatch() {
     use desktop_actions::{ActionResult, MacosPrerequisite};
     use desktop_actions_macos::DispatchError;
