@@ -87,6 +87,8 @@ text fields. It borrows the draft text and any known Shortcut names. The result
 provides normalized and confirmed values, a typed issue and `can_confirm`.
 Keep the host's draft until the user confirms. For a valid folder field, the
 evaluator can call your directory resolver once with the normalized path.
+An empty Shortcut list or a resolver that returns `None` leaves that observation
+unavailable to the evaluator.
 
 ```rust
 use desktop_actions::{ActionKind, Platform, evaluate_text_input};
@@ -102,9 +104,6 @@ let evaluation = evaluate_text_input(
 assert!(evaluation.can_confirm);
 assert_eq!(evaluation.confirmed_value, "Morning routine");
 ```
-
-[`TextInputRequest::evaluate`](../../crates/desktop-actions/src/text_input.rs)
-also accepts an owned request with a stable identifier and optional observations.
 
 For explicit keyboard shortcuts, [`parse_shortcut`](../../crates/desktop-actions/src/keyboard.rs)
 parses physical US-ANSI positions into USB HID usages. Meta means Command on

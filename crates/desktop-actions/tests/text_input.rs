@@ -1,32 +1,38 @@
 use desktop_actions::*;
 
-fn evaluate(kind: ActionKind, value: &str, shortcuts: Option<Vec<&str>>) -> TextInputEvaluation {
-    TextInputRequest {
-        identifier: kind.descriptor().identifier.clone(),
-        value: value.into(),
-        platform: Platform::Macos,
-        shortcuts: shortcuts.map(|names| names.into_iter().map(String::from).collect()),
-        directory_exists: None,
-    }
-    .evaluate()
+fn evaluate(kind: ActionKind, value: &str, shortcuts: &[&str]) -> TextInputEvaluation {
+    evaluate_text_input(
+        kind,
+        value,
+        Platform::Macos,
+        shortcuts.iter().copied(),
+        |_| None,
+    )
     .unwrap()
 }
 
 #[test]
-fn draft_wire_preserves_proposals_and_observation_boundaries() {
-    for row in include_str!("fixtures/draft-evaluations.tsv").lines() {
-        let (name, fields) = row.split_once('\t').unwrap();
-        let (request, expected) = fields.split_once('\t').unwrap();
-        let response = serde_json::from_str::<TextInputRequest>(request)
-            .ok()
-            .and_then(TextInputRequest::evaluate)
-            .map(|result| serde_json::to_string(&result).unwrap());
-        assert_eq!(
-            response.as_deref(),
-            (expected != "-").then_some(expected),
-            "{name}"
-        );
-    }
+fn evaluation_result_serializes_proposals_and_issues() {
+    let result = evaluate(ActionKind::RunShortcut, " MORNING ", &["Morning"]);
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::json!({
+            "normalizedValue": "MORNING",
+            "confirmedValue": "Morning",
+            "issue": null,
+            "canConfirm": true,
+        })
+    );
+    let result = evaluate(ActionKind::OpenURL, "https:example", &[]);
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::json!({
+            "normalizedValue": "https:example",
+            "confirmedValue": "https:example",
+            "issue": "invalid-url",
+            "canConfirm": false,
+        })
+    );
 }
 
 #[test]
@@ -49,56 +55,77 @@ fn catalog_forms_match_shapes_and_never_depend_on_language_name_spelling() {
 
 #[test]
 fn input_validation_shares_executable_plans_without_changing_the_draft() {
-    assert_eq!(
-        evaluate(ActionKind::OpenURL, "https:example", None).issue,
-        Some(TextInputIssue::InvalidUrl)
-    );
-    assert_eq!(
-        evaluate(ActionKind::KeyboardShortcut, "cmd", None).issue,
-        Some(TextInputIssue::InvalidKeyboardShortcut)
-    );
-    let evaluation = evaluate(ActionKind::OpenURL, "  https://example.com  ", None);
-    assert!(evaluation.can_confirm);
+    for (kind, value, issue) in [
+        (
+            ActionKind::OpenURL,
+            "https:example",
+            TextInputIssue::InvalidUrl,
+        ),
+        (
+            ActionKind::OpenURL,
+            "bad\0value",
+            TextInputIssue::InvalidUrl,
+        ),
+        (
+            ActionKind::KeyboardShortcut,
+            "cmd",
+            TextInputIssue::InvalidKeyboardShortcut,
+        ),
+        (
+            ActionKind::OpenFolder,
+            "bad\0value",
+            TextInputIssue::InvalidInput,
+        ),
+    ] {
+        let evaluation = evaluate(kind, value, &[]);
+        assert_eq!(evaluation.normalized_value, value);
+        assert_eq!(evaluation.confirmed_value, value);
+        assert_eq!(evaluation.issue, Some(issue));
+        assert!(!evaluation.can_confirm);
+    }
+    let evaluation = evaluate(ActionKind::OpenURL, "  https://example.com  ", &[]);
+    assert_eq!(evaluation.normalized_value, "https://example.com");
     assert_eq!(evaluation.confirmed_value, "https://example.com");
-    let empty = evaluate(ActionKind::OpenURL, " \u{2003}\n", None);
-    assert!(!empty.can_confirm);
+    assert_eq!(evaluation.issue, None);
+    assert!(evaluation.can_confirm);
+    let empty = evaluate(ActionKind::OpenURL, " \u{2003}\n", &[]);
+    assert_eq!(empty.normalized_value, "");
+    assert_eq!(empty.confirmed_value, "");
     assert_eq!(empty.issue, None);
-    assert_eq!(
-        evaluate(ActionKind::OpenFolder, "bad\0value", None).issue,
-        Some(TextInputIssue::InvalidInput)
-    );
+    assert!(!empty.can_confirm);
 }
 
 #[test]
 fn shortcut_selection_is_exact_first_unambiguous_and_order_independent() {
-    for names in [vec!["Morning", "morning"], vec!["morning", "Morning"]] {
+    for names in [["Morning", "morning"], ["morning", "Morning"]] {
         for name in &names {
-            assert_eq!(
-                evaluate(ActionKind::RunShortcut, name, Some(names.clone())).confirmed_value,
-                *name
-            );
+            let evaluation = evaluate(ActionKind::RunShortcut, name, &names);
+            assert_eq!(evaluation.confirmed_value, *name);
+            assert!(evaluation.can_confirm);
         }
-        assert_eq!(
-            evaluate(ActionKind::RunShortcut, "MORNING", Some(names)).issue,
-            Some(TextInputIssue::AmbiguousShortcut)
-        );
+        let evaluation = evaluate(ActionKind::RunShortcut, "MORNING", &names);
+        assert_eq!(evaluation.issue, Some(TextInputIssue::AmbiguousShortcut));
+        assert_eq!(evaluation.normalized_value, "MORNING");
+        assert_eq!(evaluation.confirmed_value, "MORNING");
+        assert!(!evaluation.can_confirm);
     }
-    assert_eq!(
-        evaluate(
-            ActionKind::RunShortcut,
-            " MORNING ",
-            Some(vec!["Morning", "Morning"])
-        )
-        .confirmed_value,
-        "Morning"
+    let evaluation = evaluate(
+        ActionKind::RunShortcut,
+        " MORNING ",
+        &["Morning", "Morning"],
     );
-    assert_eq!(
-        evaluate(ActionKind::RunShortcut, "Missing", Some(vec!["Morning"])).issue,
-        Some(TextInputIssue::ShortcutNotFound)
-    );
-    for names in [None, Some(vec![])] {
-        assert!(evaluate(ActionKind::RunShortcut, " Manual ", names).can_confirm);
-    }
+    assert_eq!(evaluation.normalized_value, "MORNING");
+    assert_eq!(evaluation.confirmed_value, "Morning");
+    assert!(evaluation.can_confirm);
+    let missing = evaluate(ActionKind::RunShortcut, "Missing", &["Morning"]);
+    assert_eq!(missing.issue, Some(TextInputIssue::ShortcutNotFound));
+    assert_eq!(missing.normalized_value, "Missing");
+    assert_eq!(missing.confirmed_value, "Missing");
+    assert!(!missing.can_confirm);
+    let manual = evaluate(ActionKind::RunShortcut, " Manual ", &[]);
+    assert_eq!(manual.normalized_value, "Manual");
+    assert_eq!(manual.confirmed_value, "Manual");
+    assert!(manual.can_confirm);
 }
 
 #[test]
@@ -110,16 +137,18 @@ fn format_characters_and_unicode_names_survive_input_evaluation() {
     ] {
         let value = "\u{200b}日本語\u{200b}";
         assert_eq!(
-            evaluate(kind, &format!("  {value}\n"), None).confirmed_value,
+            evaluate(kind, &format!("  {value}\n"), &[]).confirmed_value,
             value
         );
     }
     let evaluation = evaluate(
         ActionKind::RunShortcut,
-        "\u{200b}Example",
-        Some(vec!["\u{200b}Example", "Example"]),
+        " \u{200b}Example ",
+        &["Example", "\u{200b}Example"],
     );
+    assert_eq!(evaluation.normalized_value, "\u{200b}Example");
     assert_eq!(evaluation.confirmed_value, "\u{200b}Example");
+    assert!(evaluation.can_confirm);
 }
 
 #[test]
@@ -138,14 +167,13 @@ fn keyboard_confirmation_distinguishes_unsupported_platform_from_malformed_input
             Some(TextInputIssue::InvalidKeyboardShortcut),
         ),
     ] {
-        let evaluation = TextInputRequest {
-            identifier: ActionKind::KeyboardShortcut.descriptor().identifier.clone(),
-            value: value.into(),
+        let evaluation = evaluate_text_input(
+            ActionKind::KeyboardShortcut,
+            value,
             platform,
-            shortcuts: None,
-            directory_exists: None,
-        }
-        .evaluate()
+            std::iter::empty(),
+            |_| None,
+        )
         .unwrap();
         assert_eq!(evaluation.issue, expected_issue);
         assert_eq!(evaluation.can_confirm, expected_issue.is_none());
@@ -155,71 +183,66 @@ fn keyboard_confirmation_distinguishes_unsupported_platform_from_malformed_input
 }
 
 #[test]
-fn native_observations_are_explicit_and_unsupported_actions_are_not_substituted() {
-    let request = |kind: ActionKind, platform, directory_exists| TextInputRequest {
-        identifier: kind.descriptor().identifier.clone(),
-        value: "/fixture".into(),
-        platform,
-        shortcuts: None,
-        directory_exists,
-    };
-    assert_eq!(
-        request(ActionKind::OpenFolder, Platform::Macos, Some(false))
-            .evaluate()
-            .unwrap()
-            .issue,
-        Some(TextInputIssue::DirectoryUnavailable)
-    );
+fn unsupported_actions_and_non_text_forms_cannot_be_confirmed() {
+    let evaluation = evaluate_text_input(
+        ActionKind::RunShortcut,
+        "Morning",
+        Platform::Windows,
+        ["Morning"].into_iter(),
+        |_| panic!("no directory observation required"),
+    )
+    .unwrap();
+    assert_eq!(evaluation.issue, Some(TextInputIssue::UnsupportedPlatform));
+    assert_eq!(evaluation.normalized_value, "Morning");
+    assert_eq!(evaluation.confirmed_value, "Morning");
+    assert!(!evaluation.can_confirm);
     assert!(
-        request(ActionKind::OpenFolder, Platform::Macos, Some(true))
-            .evaluate_with_directory_lookup(|_| panic!("explicit observation already supplied"))
-            .unwrap()
-            .can_confirm
-    );
-    assert_eq!(
-        request(ActionKind::RunShortcut, Platform::Windows, None)
-            .evaluate()
-            .unwrap()
-            .issue,
-        Some(TextInputIssue::UnsupportedPlatform)
-    );
-    assert!(
-        request(ActionKind::Copy, Platform::Macos, None)
-            .evaluate()
-            .is_none()
+        evaluate_text_input(
+            ActionKind::Copy,
+            "draft",
+            Platform::Macos,
+            std::iter::empty(),
+            |_| panic!("no directory observation required"),
+        )
+        .is_none()
     );
 }
 
 #[test]
 fn directory_lookup_uses_the_validated_folder_path() {
-    let request = |kind: ActionKind, value: &str| TextInputRequest {
-        identifier: kind.descriptor().identifier.clone(),
-        value: value.into(),
-        platform: Platform::Windows,
-        shortcuts: None,
-        directory_exists: None,
-    };
     for (available, issue) in [
-        (true, None),
-        (false, Some(TextInputIssue::DirectoryUnavailable)),
+        (Some(true), None),
+        (Some(false), Some(TextInputIssue::DirectoryUnavailable)),
+        (None, None),
     ] {
-        let evaluation = request(ActionKind::OpenFolder, " \u{2003}/fixture/例 \n")
-            .evaluate_with_directory_lookup(|path| {
-                assert_eq!(path, "/fixture/例");
-                Some(available)
+        for platform in [Platform::Macos, Platform::Windows] {
+            let evaluation = evaluate_text_input(
+                ActionKind::OpenFolder,
+                " \u{2003}/fixture/例\u{200b} \n",
+                platform,
+                std::iter::empty(),
+                |path| {
+                    assert_eq!(path, "/fixture/例\u{200b}");
+                    available
+                },
+            )
+            .unwrap();
+            assert_eq!(evaluation.normalized_value, "/fixture/例\u{200b}");
+            assert_eq!(evaluation.confirmed_value, "/fixture/例\u{200b}");
+            assert_eq!(evaluation.issue, issue);
+            assert_eq!(evaluation.can_confirm, issue.is_none());
+        }
+    }
+    for (kind, value, can_confirm) in [
+        (ActionKind::OpenFolder, " \n", false),
+        (ActionKind::OpenFolder, "bad\0path", false),
+        (ActionKind::OpenURL, "https://example.com", true),
+    ] {
+        let evaluation =
+            evaluate_text_input(kind, value, Platform::Windows, std::iter::empty(), |_| {
+                panic!("no directory observation required")
             })
             .unwrap();
-        assert_eq!(evaluation.confirmed_value, "/fixture/例");
-        assert_eq!(evaluation.issue, issue);
-        assert_eq!(evaluation.can_confirm, available);
-    }
-    for (kind, value) in [
-        (ActionKind::OpenFolder, " \n"),
-        (ActionKind::OpenFolder, "bad\0path"),
-        (ActionKind::OpenURL, "https://example.com"),
-    ] {
-        request(kind, value)
-            .evaluate_with_directory_lookup(|_| panic!("no directory observation required"))
-            .unwrap();
+        assert_eq!(evaluation.can_confirm, can_confirm);
     }
 }

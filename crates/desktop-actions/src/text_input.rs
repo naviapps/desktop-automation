@@ -4,17 +4,6 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Observations are provided by the caller. Evaluation never lists apps, reads files or posts input.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TextInputRequest {
-    pub identifier: String,
-    pub value: String,
-    pub platform: Platform,
-    pub shortcuts: Option<Vec<String>>,
-    pub directory_exists: Option<bool>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextInputIssue {
@@ -37,35 +26,11 @@ pub struct TextInputEvaluation {
     pub can_confirm: bool,
 }
 
-impl TextInputRequest {
-    /// Returns None when the identifier is unknown or describes a non-text input form.
-    pub fn evaluate(self) -> Option<TextInputEvaluation> {
-        self.evaluate_with_directory_lookup(|_| None)
-    }
-
-    /// Observe the normalized path of a valid folder request if no observation was supplied.
-    /// The lookup runs at most once. None leaves directory availability unobserved.
-    pub fn evaluate_with_directory_lookup(
-        self,
-        lookup: impl FnOnce(&str) -> Option<bool>,
-    ) -> Option<TextInputEvaluation> {
-        evaluate_text_input(
-            ActionKind::from_identifier(&self.identifier)?,
-            &self.value,
-            self.platform,
-            self.shortcuts
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .map(String::as_str),
-            |path| self.directory_exists.or_else(|| lookup(path)),
-        )
-    }
-}
-
 /// Evaluate borrowed draft text and observed Shortcut names for a text action.
+/// Returns `None` for non-text input forms. Observations are provided by the caller.
 /// An empty iterator leaves the Shortcut list unobserved. The directory lookup
 /// runs at most once with the normalized path of a valid folder request.
+/// Returning `None` from the lookup leaves directory availability unobserved.
 pub fn evaluate_text_input<'a>(
     kind: ActionKind,
     value: &str,
