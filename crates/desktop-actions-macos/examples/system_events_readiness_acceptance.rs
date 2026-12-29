@@ -26,49 +26,87 @@ mod macos {
     use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
     use serde_json::{Value, json};
     use std::error::Error;
-    use std::ffi::OsStr;
-    use std::path::{Path, PathBuf};
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
     use std::process::Command;
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::{Duration, Instant};
     use std::{env, fs};
 
     pub fn run() -> Result<&'static str, Box<dyn Error>> {
-        let Some(lease) = env::var_os("NAVI_DESKTOP_ACTIONS_OWNED_SYSTEM_EVENTS") else {
-            return Ok("NOT_SELECTED");
+        let arguments: Vec<_> = env::args_os().skip(1).collect();
+        let (lease, marker, selection) = match arguments.as_slice() {
+            [] => return Ok("NOT_SELECTED"),
+            [
+                lease_flag,
+                lease,
+                marker_flag,
+                marker,
+                selection_flag,
+                selection,
+            ] if lease_flag == "--owned-lease"
+                && marker_flag == "--lease-marker"
+                && selection_flag == "--source-selection" =>
+            {
+                (lease, marker, selection)
+            }
+            _ => {
+                return Err(
+                    "Provide --owned-lease UUID --lease-marker PATH --source-selection PATH".into(),
+                );
+            }
         };
-        require_owned_vm(lease.to_str().ok_or("Invalid lease identifier")?)?;
+        require_owned_vm(
+            lease.to_str().ok_or("Invalid lease identifier")?,
+            Path::new(marker),
+            Path::new(selection),
+        )?;
         let main = MainThreadMarker::new().ok_or("The probe requires the main thread")?;
         autoreleasepool(|_| check_readiness(main))
     }
 
-    fn require_owned_vm(lease: &str) -> Result<(), Box<dyn Error>> {
+    fn require_owned_vm(
+        lease: &str,
+        marker: &Path,
+        selection: &Path,
+    ) -> Result<(), Box<dyn Error>> {
         let valid_lease = lease.len() == 36
             && lease.bytes().enumerate().all(|(index, byte)| match index {
                 8 | 13 | 18 | 23 => byte == b'-',
                 _ => byte.is_ascii_hexdigit(),
             });
-        if !valid_lease || unsafe { libc::getuid() == 0 || libc::getuid() != libc::geteuid() } {
+        let uid = unsafe { libc::getuid() };
+        if !valid_lease || uid == 0 || uid != unsafe { libc::geteuid() } {
             return Err("The probe requires its owned non-root lease".into());
         }
-
-        let selection = PathBuf::from(
-            env::var_os("VM_JOB_RUNNER_SOURCE_FILES")
-                .ok_or("Missing VM Job Runner source selection")?,
-        )
-        .canonicalize()?;
-        let source = selection.parent().ok_or("Missing source directory")?;
-        let workspace = source.parent().ok_or("Missing lease workspace")?;
-        let expected_workspace = Path::new("/tmp")
-            .canonicalize()?
-            .join(format!("workspace-{lease}"));
-        if selection.file_name() != Some(OsStr::new(".vm-job-runner-source-files.json"))
-            || source.file_name() != Some(OsStr::new("source"))
-            || workspace != expected_workspace
-        {
-            return Err("The probe requires a captured lease workspace".into());
+        if !marker.is_absolute() || !selection.is_absolute() {
+            return Err("The probe requires absolute lease and source file paths".into());
         }
-        let marker: Value = serde_json::from_slice(&fs::read(workspace.join("lease.json"))?)?;
+
+        let marker_metadata = fs::symlink_metadata(marker)?;
+        let selection_metadata = fs::symlink_metadata(selection)?;
+        if !marker_metadata.is_file()
+            || marker_metadata.uid() != uid
+            || marker_metadata.mode() & 0o077 != 0
+            || !selection_metadata.is_file()
+            || selection_metadata.uid() != uid
+        {
+            return Err("The probe requires owned lease and source files".into());
+        }
+
+        let marker = marker.canonicalize()?;
+        let selection = selection.canonicalize()?;
+        let workspace = marker.parent().ok_or("Missing lease workspace")?;
+        let source = selection.parent().ok_or("Missing source directory")?;
+        let workspace_metadata = workspace.metadata()?;
+        if source.parent() != Some(workspace)
+            || source.metadata()?.uid() != uid
+            || workspace_metadata.uid() != uid
+            || workspace_metadata.mode() & 0o077 != 0
+        {
+            return Err("The probe requires a captured, private lease workspace".into());
+        }
+        let marker: Value = serde_json::from_slice(&fs::read(marker)?)?;
         if marker != json!({"lease": lease}) {
             return Err("The workspace lease must match the requested lease".into());
         }

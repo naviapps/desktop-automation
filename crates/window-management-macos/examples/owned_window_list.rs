@@ -38,11 +38,8 @@ mod macos {
     use window_management_macos::{Query, Selection, WindowSnapshot};
 
     fn owned_guest_evidence() -> Result<(Value, Option<PathBuf>), &'static str> {
-        if std::env::var("WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS").as_deref() != Ok("1") {
-            return Err("WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS=1 is required");
-        }
-        if std::env::var("VM_JOB_RUNNER_OWNED_VM").as_deref() != Ok("1") {
-            return Err("VM_JOB_RUNNER_OWNED_VM=1 is required");
+        if std::env::var("DESKTOP_AUTOMATION_OWNED_GUEST").as_deref() != Ok("1") {
+            return Err("DESKTOP_AUTOMATION_OWNED_GUEST=1 is required");
         }
         let metadata = |name, length| {
             std::env::var(name).ok().filter(|value| {
@@ -52,11 +49,11 @@ mod macos {
                         .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
             })
         };
-        let commit = metadata("VM_JOB_RUNNER_SOURCE_COMMIT", 40)
+        let commit = metadata("DESKTOP_AUTOMATION_SOURCE_COMMIT", 40)
             .ok_or("Missing or invalid source commit")?;
-        let fingerprint = metadata("VM_JOB_RUNNER_SOURCE_FINGERPRINT", 64)
+        let fingerprint = metadata("DESKTOP_AUTOMATION_SOURCE_FINGERPRINT", 64)
             .ok_or("Missing or invalid source fingerprint")?;
-        let artifacts = std::env::var_os("VM_JOB_RUNNER_ARTIFACTS_DIR")
+        let artifacts = std::env::var_os("DESKTOP_AUTOMATION_ARTIFACTS_DIR")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
         if artifacts
@@ -97,8 +94,11 @@ mod macos {
         let report = report.to_string();
         println!("WINDOW_MANAGEMENT_OWNED_CG {report}");
         if let Some(directory) = artifacts
-            && let Err(error) =
-                std::fs::write(directory.join("window-management-owned-cg.json"), report)
+            && let Err(error) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join("window-management-owned-cg.json"))
+                .and_then(|mut file| std::io::Write::write_all(&mut file, report.as_bytes()))
         {
             eprintln!("OWNED_CG_ENVIRONMENT: Could not write acceptance evidence: {error}");
             return ExitCode::FAILURE;

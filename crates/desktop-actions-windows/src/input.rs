@@ -33,13 +33,19 @@ pub struct Transaction {
 
 /// Exclude modifiers held by the user from both insertion and recovery. Additional
 /// held modifiers or an already-pressed main key make this transaction ambiguous.
+/// The main key must differ from any requested modifier: each owned key has
+/// exactly one down edge and one up edge.
 pub fn transaction(
     key: Key,
     modifiers: u16,
     held: u16,
     key_down: bool,
 ) -> Result<Transaction, InputError> {
-    if modifiers & !15 != 0 {
+    if modifiers & !15 != 0
+        || MODIFIER_KEYS
+            .iter()
+            .any(|(flag, vk)| key == Key::Virtual(*vk) && modifiers & flag != 0)
+    {
         return Err(InputError::InvalidModifiers);
     }
     if held & !modifiers != 0 || key_down {
@@ -73,10 +79,7 @@ pub struct PostFailure {
 impl Transaction {
     /// Complete partial key-up batches while they make progress. A zero insertion
     /// stops recovery rather than spinning indefinitely against a blocked desktop.
-    pub fn insert(
-        mut self,
-        mut send: impl FnMut(&[Edge]) -> (usize, u32),
-    ) -> Result<(), PostFailure> {
+    pub fn insert(self, mut send: impl FnMut(&[Edge]) -> (usize, u32)) -> Result<(), PostFailure> {
         let (inserted, insertion_error) = send(&self.edges[..self.len]);
         if inserted == self.len {
             return Ok(());
@@ -98,29 +101,11 @@ impl Transaction {
         })
     }
 
-    fn remaining_releases(&mut self, inserted: usize) -> &[Edge] {
+    fn remaining_releases(&self, inserted: usize) -> &[Edge] {
         let inserted = inserted.min(self.len);
-        let middle = self.len / 2;
         // Downs occupy the first half and their reversals the second. Outstanding
         // releases are a suffix whether insertion stopped in the downs or the ups.
-        let mut first = self.len - inserted.min(self.len - inserted);
-        if inserted >= middle
-            && let Some(modifier) = self.edges[..middle - 1]
-                .iter()
-                .position(|edge| edge.key == self.edges[middle].key)
-        {
-            // A main key can equal a modifier. Keep its one release in the
-            // modifier's position, or omit it once the main up was accepted.
-            let skip = if inserted == middle {
-                middle
-            } else {
-                self.len - modifier - 1
-            };
-            if skip >= first {
-                self.edges[first..=skip].rotate_right(1);
-                first += 1;
-            }
-        }
+        let first = self.len - inserted.min(self.len - inserted);
         &self.edges[first..self.len]
     }
 }
@@ -259,23 +244,12 @@ mod tests {
     }
 
     #[test]
-    fn repeated_down_edge_needs_only_one_recovery_release() {
-        let key = Key::Virtual(0x5b);
-        let mut batches = Vec::new();
-        let result = transaction(key, ModifierFlags::META, 0, false)
-            .unwrap()
-            .insert(|edges| {
-                batches.push(edges.to_vec());
-                (if batches.len() == 1 { 2 } else { edges.len() }, 5)
-            });
-        assert_eq!(batches.len(), 2);
-        assert_eq!(batches[1], [Edge { key, up: true }]);
-        assert_eq!(
-            result,
-            Err(PostFailure {
-                insertion_error: 5,
-                cleanup_error: None,
-            })
-        );
+    fn repeated_main_key_and_modifier_are_rejected() {
+        for (flag, vk) in MODIFIER_KEYS {
+            assert_eq!(
+                transaction(Key::Virtual(vk), flag, 0, false).err(),
+                Some(InputError::InvalidModifiers)
+            );
+        }
     }
 }

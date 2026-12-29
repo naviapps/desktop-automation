@@ -136,7 +136,8 @@ for strings and window request shapes.
 
 Give the decoder the original UTF-8 bytes so it can reject malformed UTF-8,
 duplicate fields, unknown fields or identifiers, incompatible versions, and
-missing, null or mismatched inputs. Text inputs trim surrounding Unicode
+missing, null or mismatched inputs. Object-shaped values must use JSON objects.
+Text inputs trim surrounding Unicode
 whitespace and reject empty results. Preserve the host's unconfirmed draft
 separately. Planning validates executable URLs and rejects NUL in folder,
 application or Shortcut inputs. URL execution uses a canonical representation
@@ -166,7 +167,9 @@ resolution when its saved platform is unknown.
 The native [`ActionRun`](../../crates/desktop-actions-macos/src/run.rs) owns
 attempt state and fallback selection. Construct it with `for_action` for a
 validated request, `from_draft` for bare bytes that should yield a typed report
-on invalid input, or `from_steps` for caller-supplied native instructions.
+on invalid input, or `from_steps` for caller-supplied native instructions. A custom
+plan containing instructions for a different platform yields an unsupported-action
+result before any step executes.
 
 This program runs on the main thread and opens a URL in the default browser.
 `cargo run -- --open` approves the effect. Running it without the flag

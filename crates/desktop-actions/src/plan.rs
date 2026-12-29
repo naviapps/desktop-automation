@@ -18,72 +18,75 @@ pub enum Permission {
     Automation,
     ScreenRecording,
 }
-/// Deterministic native instructions. Construction and inspection have no OS effects.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum Method {
-    KeyEvent {
-        key_code: u16,
-        modifiers: u16,
-    },
-    /// Resolves a lowercase ASCII letter on the effective macOS keyboard layout.
-    MacosEditingKey {
-        letter: u8,
-        shift: bool,
-    },
-    /// Posts a USB HID keyboard usage as a Windows scan code.
-    WindowsPhysicalKey {
-        usage: u16,
-        modifiers: u16,
-    },
-    SystemKey {
-        code: u16,
-    },
-    /// Accepted in supplied plans and resolved to a target key before execution.
-    KeyboardShortcut {
-        value: String,
-    },
-    AppleScript {
-        source: String,
-        launches_system_events: bool,
-        uses_accessibility: bool,
-    },
-    OpenUrl {
-        value: String,
-    },
-    OpenFolder {
-        value: String,
-    },
-    LaunchApplication {
-        value: String,
-    },
-    RunShortcut {
-        value: String,
-    },
-    HideFrontmostApplication {},
-    TerminateFrontmostApplication {},
-    LockSession {},
-    ToggleDesktop {},
-    ScreenCapture {
-        arguments: Vec<String>,
-    },
-    WindowPlacement {
-        request: PlacementRequest,
-    },
-    WindowMove {
-        request: MoveRequest,
-    },
-    WindowMinimize {},
-    WindowClose {},
-    WindowToggleFullScreen {},
-    InvalidInput {
-        message: String,
-    },
+crate::serde_object::object_serde! {
+    "Method";
+    #[serde(
+        tag = "kind",
+        rename_all = "kebab-case",
+        rename_all_fields = "camelCase",
+        deny_unknown_fields
+    )]
+    /// Deterministic native instructions. Construction and inspection have no OS effects.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub enum Method {
+        KeyEvent {
+            key_code: u16,
+            modifiers: u16,
+        },
+        /// Resolves a lowercase ASCII letter on the effective macOS keyboard layout.
+        MacosEditingKey {
+            letter: u8,
+            shift: bool,
+        },
+        /// Posts a USB HID keyboard usage as a Windows scan code.
+        WindowsPhysicalKey {
+            usage: u16,
+            modifiers: u16,
+        },
+        SystemKey {
+            code: u16,
+        },
+        /// Accepted in supplied plans and resolved to a target key before execution.
+        KeyboardShortcut {
+            value: String,
+        },
+        AppleScript {
+            source: String,
+            launches_system_events: bool,
+            uses_accessibility: bool,
+        },
+        OpenUrl {
+            value: String,
+        },
+        OpenFolder {
+            value: String,
+        },
+        LaunchApplication {
+            value: String,
+        },
+        RunShortcut {
+            value: String,
+        },
+        HideFrontmostApplication {},
+        TerminateFrontmostApplication {},
+        LockSession {},
+        ToggleDesktop {},
+        ScreenCapture {
+            arguments: Vec<String>,
+        },
+        WindowPlacement {
+            request: PlacementRequest,
+        },
+        WindowMove {
+            request: MoveRequest,
+        },
+        WindowMinimize {},
+        WindowClose {},
+        WindowToggleFullScreen {},
+        InvalidInput {
+            message: String,
+        },
+    }
 }
 impl Method {
     pub fn permissions(&self, platform: Platform) -> BTreeSet<Permission> {
@@ -133,12 +136,15 @@ impl Method {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Step {
-    pub method: Method,
-    #[serde(default)]
-    pub is_fallback: bool,
+crate::serde_object::object_serde! {
+    "Step";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub struct Step {
+        pub method: Method,
+        #[serde(default)]
+        pub is_fallback: bool,
+    }
 }
 impl Step {
     fn primary(method: Method) -> Self {
@@ -154,11 +160,14 @@ impl Step {
         }
     }
 }
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PermissionSet {
-    pub primary: BTreeSet<Permission>,
-    pub fallback: BTreeSet<Permission>,
+crate::serde_object::object_serde! {
+    "PermissionSet";
+    #[serde(deny_unknown_fields)]
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+    pub struct PermissionSet {
+        pub primary: BTreeSet<Permission>,
+        pub fallback: BTreeSet<Permission>,
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -169,18 +178,24 @@ pub enum PermissionReason {
     AutomationAppleEvents,
     ScreenRecordingCapture,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PermissionHint {
-    pub permission: Permission,
-    pub reason: PermissionReason,
+crate::serde_object::object_serde! {
+    "PermissionHint";
+    #[serde(deny_unknown_fields)]
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct PermissionHint {
+        pub permission: Permission,
+        pub reason: PermissionReason,
+    }
 }
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PlanMetadata {
-    pub is_executable: bool,
-    pub permissions: PermissionSet,
-    pub hints: Vec<PermissionHint>,
+crate::serde_object::object_serde! {
+    "PlanMetadata";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+    pub struct PlanMetadata {
+        pub is_executable: bool,
+        pub permissions: PermissionSet,
+        pub hints: Vec<PermissionHint>,
+    }
 }
 impl PlanMetadata {
     fn for_steps(steps: &[Step], platform: Platform) -> Self {
@@ -253,6 +268,7 @@ impl Plan {
         )
     }
     /// Normalize executable values without changing the host's saved action input.
+    /// A method unavailable on the selected platform makes the plan unsupported.
     pub fn from_steps(steps: Vec<Step>, platform: Platform) -> Self {
         Self::with_metadata(Self::normalize_steps(steps, platform), platform)
     }
@@ -274,7 +290,22 @@ impl Plan {
                 {
                     return Vec::new();
                 }
-                Method::MacosEditingKey { .. } if platform != Platform::Macos => return Vec::new(),
+                Method::LockSession {} | Method::ToggleDesktop {}
+                    if platform != Platform::Windows =>
+                {
+                    return Vec::new();
+                }
+                Method::MacosEditingKey { .. }
+                | Method::AppleScript { .. }
+                | Method::RunShortcut { .. }
+                | Method::HideFrontmostApplication {}
+                | Method::TerminateFrontmostApplication {}
+                | Method::ScreenCapture { .. }
+                | Method::WindowToggleFullScreen {}
+                    if platform != Platform::Macos =>
+                {
+                    return Vec::new();
+                }
                 Method::MacosEditingKey { letter, .. } if !letter.is_ascii_lowercase() => {
                     step.method = invalid("Invalid lowercase macOS editing key");
                     continue;

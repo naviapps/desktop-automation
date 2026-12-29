@@ -38,6 +38,13 @@ fn error_identifiers_match_the_wire_format() {
 }
 
 #[test]
+fn results_reject_positional_array_wire_shapes() {
+    assert!(serde_json::from_str::<ActionResult>(r#"["success"]"#).is_err());
+    assert!(serde_json::from_str::<Attempt>(r#"[[],false,{"status":"success"}]"#).is_err());
+    assert!(serde_json::from_str::<ActionExecutionReport>(r#"[{"status":"success"},[{"requiredPermissions":[],"isFallback":false,"result":{"status":"success"}}]]"#).is_err());
+}
+
+#[test]
 fn native_apple_script_failure_classifies_and_preserves_diagnostics() {
     for (number, message, expected) in [
         (

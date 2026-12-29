@@ -1,0 +1,23 @@
+[workspace]
+members = ["host", "target-app"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.99"
+
+[workspace.dependencies]
+desktop-actions = { path = "../../../../crates/desktop-actions" }
+desktop-actions-windows = { path = "../../../../crates/desktop-actions-windows" }
+sdk-windows-capture = { git = "https://github.com/naviapps/rust-sdk-tooling.git", rev = "b9685dd7a5e5b7df4f07714246fb1de773ec94f7" }
+serde = { version = "1", features = ["derive"] }
+window-management = { path = "../../../../crates/window-management" }
+window-management-windows = { path = "../../../../crates/window-management-windows" }
+windows-sys = "=0.101.0"
+
+[profile.windows-fixture]
+inherits = "release"
+lto = false
+codegen-units = 16

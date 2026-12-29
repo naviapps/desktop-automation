@@ -21,8 +21,8 @@ use windows_sys::Win32::{
             CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
             GetClientRect, GetMessageW, GetWindowThreadProcessId, MINMAXINFO, MSG, PostQuitMessage,
             RegisterClassW, SW_SHOW, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage,
-            WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_PAINT, WM_TIMER, WNDCLASSW,
-            WS_OVERLAPPEDWINDOW,
+            WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CHILD,
+            WS_OVERLAPPEDWINDOW, WS_VISIBLE,
         },
     },
 };
@@ -44,7 +44,7 @@ pub fn run() -> io::Result<()> {
     let refused = ready.with_extension("json.refused");
 
     let mut process = 0;
-    let (window, thread) = unsafe {
+    let (window, child, thread) = unsafe {
         if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).is_null() {
             return Err(io::Error::last_os_error());
         }
@@ -82,6 +82,23 @@ pub fn run() -> io::Result<()> {
         if window.is_null() {
             return Err(io::Error::last_os_error());
         }
+        let child = CreateWindowExW(
+            0,
+            wide("STATIC").as_ptr(),
+            wide("Owned child").as_ptr(),
+            WS_CHILD | WS_VISIBLE,
+            10,
+            10,
+            48,
+            24,
+            window,
+            null_mut(),
+            instance,
+            null(),
+        );
+        if child.is_null() {
+            return Err(io::Error::last_os_error());
+        }
         ShowWindow(window, SW_SHOW);
         UpdateWindow(window);
         SetForegroundWindow(window);
@@ -89,7 +106,7 @@ pub fn run() -> io::Result<()> {
         if thread == 0 || SetTimer(window, CLOAK_TIMER, 25, None) == 0 {
             return Err(io::Error::last_os_error());
         }
-        (window, thread)
+        (window, child, thread)
     };
     {
         let mut file = fs::OpenOptions::new()
@@ -98,8 +115,8 @@ pub fn run() -> io::Result<()> {
             .open(&temporary)?;
         write!(
             file,
-            "{{\"Handle\":{},\"Process\":{process},\"Thread\":{thread}}}",
-            window as usize
+            "{{\"Handle\":{},\"Child\":{},\"Process\":{process},\"Thread\":{thread}}}",
+            window as usize, child as usize
         )?;
     }
     // Publish only after the independent window exists and its message loop is ready.

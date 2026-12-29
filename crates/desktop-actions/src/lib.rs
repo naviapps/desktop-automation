@@ -6,6 +6,7 @@ mod keyboard;
 mod plan;
 mod result;
 mod sequence;
+mod serde_object;
 mod system_key;
 mod text_input;
 pub use action::{ActionInput, ActionRequest, CodecError, CodecErrorCode, ENVELOPE_VERSION};

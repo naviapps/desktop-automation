@@ -165,8 +165,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    println!(
-        "Standalone Rust Git DesktopApplications consumer passed identity, stale target and cache invalidation."
-    );
+    println!("Desktop Applications consumer passed identity, stale target and cache invalidation.");
     Ok(())
 }

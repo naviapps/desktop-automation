@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 /// Rectangle in a caller-selected coordinate space. All operations use one consistent space.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -48,60 +48,37 @@ impl Rect {
         if !x.is_finite() || !y.is_finite() {
             return false;
         }
-        self.normalized().contains_normalized(x, y)
-    }
-
-    pub(crate) fn overlaps_normalized(self, other: Self) -> bool {
-        // Positive overlap puts the common lower corner inside both half-open rectangles.
-        let x = self.x.max(other.x);
-        let y = self.y.max(other.y);
-        self.contains_normalized(x, y) && other.contains_normalized(x, y)
-    }
-
-    fn contains_normalized(self, x: f64, y: f64) -> bool {
-        contains_axis(self.x, self.width, x) && contains_axis(self.y, self.height, y)
+        let rect = self.normalized();
+        rect.x <= x && x < rect.x + rect.width && rect.y <= y && y < rect.y + rect.height
     }
 }
 
-fn contains_axis(origin: f64, size: f64, point: f64) -> bool {
-    let maximum = origin + size;
-    if point != maximum {
-        return origin <= point && point < maximum;
+crate::serde_object::object_serde! {
+    "Placement";
+    #[serde(
+        tag = "kind",
+        rename_all = "kebab-case",
+        rename_all_fields = "camelCase",
+        deny_unknown_fields
+    )]
+    /// Requested window placement. Grid row zero starts at the area's minimum y.
+    #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+    pub enum Placement {
+        /// Fill the supplied area.
+        Fill {},
+        /// Clamp grid counts, indices and spans to a valid cell region.
+        /// A full span keeps the entire normalized, inset extent on that axis.
+        Grid {
+            columns: i64,
+            rows: i64,
+            column: i64,
+            row: i64,
+            column_span: i64,
+            row_span: i64,
+        },
+        /// Center a rectangle using ratios clamped to 0...1.
+        Centered { width_ratio: f64, height_ratio: f64 },
     }
-    // FastTwoSum: subtract the larger-magnitude operand from the rounded
-    // sum. Comparing the remainder to the smaller operand tells us whether
-    // this rounded edge is still strictly inside the exact edge.
-    let (larger, smaller) = if origin.abs() >= size {
-        (origin, size)
-    } else {
-        (size, origin)
-    };
-    smaller > maximum - larger
-}
-
-/// Requested window placement. Grid row zero starts at the area's minimum y.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum Placement {
-    /// Fill the supplied area.
-    Fill {},
-    /// Clamp grid counts, indices and spans to a valid cell region.
-    /// A full span keeps the entire normalized, inset extent on that axis.
-    Grid {
-        columns: i64,
-        rows: i64,
-        column: i64,
-        row: i64,
-        column_span: i64,
-        row_span: i64,
-    },
-    /// Center a rectangle using ratios clamped to 0...1.
-    Centered { width_ratio: f64, height_ratio: f64 },
 }
 pub(crate) fn clamp(value: f64, maximum: f64) -> f64 {
     if value.is_nan() {

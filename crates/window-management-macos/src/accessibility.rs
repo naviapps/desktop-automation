@@ -180,12 +180,7 @@ pub(super) fn copied_attribute<T: ConcreteType>(
 
 impl FrameWindow for FocusedWindow {
     fn read_frame(&self) -> Result<Rect, AccessibilityError> {
-        let position = copied_attribute::<AXValue>(&self.0, POSITION)?
-            .ok_or(AccessibilityError::InvalidAccessibilityValue)?;
-        let origin = point(&position)?;
-        let size = copied_attribute::<AXValue>(&self.0, SIZE)?
-            .ok_or(AccessibilityError::InvalidAccessibilityValue)?;
-        Ok(rect(CGRect::new(origin, dimensions(&size)?)))
+        read_element_frame(&self.0)
     }
 
     fn write_frame(&self, frame: Rect, resize: bool) -> Result<(), AccessibilityError> {
@@ -618,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn captured_frame_requires_two_typed_values_and_positive_dimensions() {
+    fn frame_requires_two_typed_values_and_positive_dimensions() {
         let position = position_value(CGPoint::new(10.0, 20.0)).unwrap();
         let size = size_value(CGSize::new(240.0, 180.0)).unwrap();
         let invalid_size = size_value(CGSize::new(0.0, 180.0)).unwrap();

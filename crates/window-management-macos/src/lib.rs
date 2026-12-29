@@ -146,7 +146,9 @@ impl<'a> Query<'a> {
     ///
     /// # Safety
     /// The array and its entries must remain valid and immutable for the call.
-    /// Its entries must be CF objects, and dictionary keys must be CFStrings.
+    /// Array entries and dictionary values must be valid CF objects, and dictionary
+    /// keys must be CFStrings. Nested window-bounds dictionaries must use a valid
+    /// Core Graphics rectangle representation.
     pub unsafe fn project(
         &self,
         array: &CFArray,

@@ -35,7 +35,8 @@ For live integrations, use the helpers in the [macOS guide](macos.md) or
 
 Supply a window frame and display geometry in one coordinate space. A
 `Display` carries its full bounds, usable bounds, an optional native identifier
-and a primary-display flag. The example computes a right-half placement on the
+and a primary-display flag. Native identifiers can change with the display
+configuration and should be refreshed before selecting a display. The example computes a right-half placement on the
 current display and a move to the next display.
 
 ```rust
@@ -93,9 +94,11 @@ fn main() {
   or `Centered` for width and height ratios. The inset applies to the selected
   area before placement. Display targets include the primary display, a point,
   a native identifier and a zero-based ordered index.
-- Display selection uses normalized full bounds. The containing-display rule
-  takes the greatest positive overlap, breaking ties by center containment and
-  then display order. A zero-sized window uses center containment alone.
+- Display selection uses normalized full bounds in desktop points or pixels.
+  The containing-display rule takes the greatest positive representable overlap,
+  breaking ties by center containment and then display order. A zero-sized
+  window uses center containment alone. Geometry uses ordinary finite floating-point
+  coordinates and half-open edges.
 - `ordered_indices` sorts by x, y, width, height and native identifier. Zero is
   a valid identifier. Missing identifiers sort last, and equal keys retain input
   order. `select_display` returns an index in the supplied slice, while
@@ -128,7 +131,7 @@ Apply all conditions with `includes`, or finish the application check with
 When decoding JSON, placement defaults to the containing display, visible area
 and zero inset. Movement defaults to preserving relative position. Use `screen`
 for the display key of a placement request. Request codecs reject duplicate
-keys, unknown fields and explicit nulls. To preserve finite point coordinates
+keys, unknown fields, positional arrays and explicit nulls. To preserve finite point coordinates
 bit for bit, including signed zero, enable `float_roundtrip` in `serde_json`.
 Use `PlacementRequest::normalized` before serializing values from untrusted
 input.
@@ -234,9 +237,11 @@ fn fill_foreground_window() -> Result<WindowSnapshot, Error> {
   save, refuse or complete the request later.
 
 The adapter checks the captured HWND, process ID and thread ID around snapshot
-sampling and before control. A malformed identity yields `InvalidInput` and a
-window that disappears or changes owners yields `TargetChanged`. Handle reuse
-makes this check best effort. See the
+sampling and before control. Control requires a top-level window. Malformed
+identities, child windows and the desktop window yield `InvalidInput`. A window
+that disappears or changes owners yields `TargetChanged`. Handle reuse makes
+this check best effort. Synchronous frame changes can wait for the target
+window's message processing. See the
 [Windows adapter API](../../crates/window-management-windows/src/desktop.rs).
 
 ## License

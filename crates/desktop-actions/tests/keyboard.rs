@@ -60,6 +60,12 @@ fn navigation_and_function_keys_accept_the_existing_aliases() {
     assert_strokes(&[
         ("cmd home", 0x4a, 0x73, meta),
         ("cmd-page-down", 0x4e, 0x79, meta),
+        ("ctrl-page-down", 0x4e, 0x79, ModifierFlags::CONTROL),
+        ("ctrl+page-down", 0x4e, 0x79, ModifierFlags::CONTROL),
+        ("ctrl page-down", 0x4e, 0x79, ModifierFlags::CONTROL),
+        ("⌘\u{21a9}", 0x28, 0x24, meta),
+        ("⌘\u{21a9}\u{fe0e}", 0x28, 0x24, meta),
+        ("cmd+return", 0x28, 0x24, meta),
         ("shift page-down", 0x4e, 0x79, ModifierFlags::SHIFT),
         (
             "ctrl+alt+page-down",
@@ -82,6 +88,7 @@ fn navigation_and_function_keys_accept_the_existing_aliases() {
             modifiers: 0
         })
     );
+    assert!(parse_shortcut("ctrl+f24").is_some());
     assert_eq!(macos_key_code(0x73), None);
 }
 
@@ -107,6 +114,12 @@ fn invalid_shortcuts_do_not_fall_back_to_a_partial_stroke() {
         "cmd-page--down",
         "⌘++C",
         "⌘--C",
+        "ctrl--page-down",
+        "⌘--x",
+        "cmd-",
+        "shift+shift+1",
+        "⌘\u{21a9}\u{fe0f}",
+        "⌘⌘\u{21a9}",
     ] {
         assert_eq!(parse_shortcut(shortcut), None, "{shortcut:?}");
     }

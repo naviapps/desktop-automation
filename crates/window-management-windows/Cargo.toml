@@ -3,17 +3,11 @@ name = "window-management-windows"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-
-[[example]]
-name = "window-acceptance-target"
-path = "../../fixtures/acceptance/window-management/windows/target-app/main.rs"
-
-[[example]]
-name = "window-acceptance-controller"
-path = "../../fixtures/acceptance/window-management/windows/controller/main.rs"
+description = "Discover and control windows and displays on Windows"
 
 [target.'cfg(windows)'.dependencies]
 window-management.workspace = true

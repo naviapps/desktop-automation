@@ -5,28 +5,31 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Persistable selection rule. Identifiers belong to their platform and are not portable IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum DisplayTarget {
-    Main {},
-    /// Greatest positive window overlap, with the same tie and zero-size rules as DisplayQuery.
-    ContainingWindow {},
-    Point {
-        x: f64,
-        y: f64,
-    },
-    DisplayIdentifier {
-        display_identifier: u64,
-    },
-    OrderedIndex {
-        ordered_index: i64,
-    },
+crate::serde_object::object_serde! {
+    "DisplayTarget";
+    #[serde(
+        tag = "kind",
+        rename_all = "kebab-case",
+        rename_all_fields = "camelCase",
+        deny_unknown_fields
+    )]
+    /// Persistable selection rule. Identifiers belong to their platform and are not portable IDs.
+    #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+    pub enum DisplayTarget {
+        Main {},
+        /// Greatest positive window overlap, with the same tie and zero-size rules as DisplayQuery.
+        ContainingWindow {},
+        Point {
+            x: f64,
+            y: f64,
+        },
+        DisplayIdentifier {
+            display_identifier: u64,
+        },
+        OrderedIndex {
+            ordered_index: i64,
+        },
+    }
 }
 impl DisplayTarget {
     pub fn normalized(self) -> Self {
@@ -75,19 +78,22 @@ pub enum DisplayArea {
     Visible,
 }
 
-/// Reusable placement request. Call `normalized` before serializing untrusted direct values.
-/// Serde rejects unknown fields and explicit nulls; omitted optional fields take these defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PlacementRequest {
-    pub placement: Placement,
-    // The versioned storage key is independent of the public API's display terminology.
-    #[serde(default, rename = "screen")]
-    pub display: DisplayTarget,
-    #[serde(default)]
-    pub area: DisplayArea,
-    #[serde(default)]
-    pub inset: f64,
+crate::serde_object::object_serde! {
+    "PlacementRequest";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// Reusable placement request. Call `normalized` before serializing untrusted direct values.
+    /// Serde rejects unknown fields and explicit nulls; omitted optional fields take these defaults.
+    #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+    pub struct PlacementRequest {
+        pub placement: Placement,
+        // The versioned storage key is independent of the public API's display terminology.
+        #[serde(default, rename = "screen")]
+        pub display: DisplayTarget,
+        #[serde(default)]
+        pub area: DisplayArea,
+        #[serde(default)]
+        pub inset: f64,
+    }
 }
 impl PlacementRequest {
     pub fn normalized(self) -> Self {
@@ -109,12 +115,15 @@ pub enum CycleDirection {
 fn default_true() -> bool {
     true
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MoveRequest {
-    pub direction: CycleDirection,
-    #[serde(default = "default_true")]
-    pub preserves_relative_position: bool,
+crate::serde_object::object_serde! {
+    "MoveRequest";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    pub struct MoveRequest {
+        pub direction: CycleDirection,
+        #[serde(default = "default_true")]
+        pub preserves_relative_position: bool,
+    }
 }
 
 /// Resolve a complete placement without querying an OS. A missing target remains explicit.

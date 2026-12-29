@@ -3,9 +3,11 @@ name = "desktop-applications"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
+description = "Portable application identities, lifecycle contracts, and resource types"
 
 [dependencies]
 serde.workspace = true

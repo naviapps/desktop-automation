@@ -1,18 +1,27 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
-/// Reusable snapshot selection. Identifiers belong to their native platform;
-/// application identifiers are opaque host/adapter strings, not paths to execute.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct SnapshotFilter {
-    pub included_owner_application_identifiers: BTreeSet<String>,
-    pub included_owner_process_identifiers: BTreeSet<i64>,
-    pub included_window_identifiers: BTreeSet<u64>,
-    pub excluded_owner_application_identifiers: BTreeSet<String>,
-    pub excluded_owner_process_identifiers: BTreeSet<i64>,
-    pub excluded_window_identifiers: BTreeSet<u64>,
+crate::serde_object::object_serde! {
+    "SnapshotFilter";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// Reusable snapshot selection. Identifiers belong to their native platform;
+    /// application identifiers are opaque host/adapter strings, not paths to execute.
+    #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+    pub struct SnapshotFilter {
+        #[serde(default)]
+        pub included_owner_application_identifiers: BTreeSet<String>,
+        #[serde(default)]
+        pub included_owner_process_identifiers: BTreeSet<i64>,
+        #[serde(default)]
+        pub included_window_identifiers: BTreeSet<u64>,
+        #[serde(default)]
+        pub excluded_owner_application_identifiers: BTreeSet<String>,
+        #[serde(default)]
+        pub excluded_owner_process_identifiers: BTreeSet<i64>,
+        #[serde(default)]
+        pub excluded_window_identifiers: BTreeSet<u64>,
+    }
 }
 
 /// Candidate selection before resolving optional application metadata.

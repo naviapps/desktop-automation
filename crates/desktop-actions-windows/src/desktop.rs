@@ -3,7 +3,7 @@ use desktop_actions::{
     ActionError, ActionExecution, ActionExecutionReport, ActionRequest, ActionResult, ErrorCode,
     ErrorSpec, Method, Platform, SkipReason,
 };
-use desktop_applications::ApplicationSnapshot;
+use desktop_applications::{ApplicationSnapshot, ProcessIdentity};
 use desktop_applications_windows as applications;
 use std::{
     ptr::null,
@@ -93,6 +93,20 @@ fn application_failure(error: applications::Error) -> ActionResult {
         }
     }
 }
+struct EffectFailure(ActionResult);
+
+impl From<windowing::Error> for EffectFailure {
+    fn from(error: windowing::Error) -> Self {
+        Self(window_failure(error))
+    }
+}
+
+impl From<applications::Error> for EffectFailure {
+    fn from(error: applications::Error) -> Self {
+        Self(application_failure(error))
+    }
+}
+
 /// No input, windows or processes are touched if cancellation is already set.
 /// Cancellation cannot undo an OS request that has already been accepted.
 pub fn execute(action: &ActionRequest, cancelled: &AtomicBool) -> Option<ActionExecutionReport> {
@@ -150,6 +164,11 @@ impl ForegroundTarget {
             application,
             window,
         })
+    }
+
+    /// Process creation identity associated with this captured window.
+    pub fn process_identity(&self) -> ProcessIdentity {
+        self.application.identity
     }
 
     /// Executable path observed when this foreground target was captured.
@@ -217,12 +236,20 @@ fn check_target_with(
     // Query the recorded process, never select a replacement foreground application.
     // Check the foreground identity on both sides of the process query, which can wait.
     let before = query_window();
+    if cancelled.load(Ordering::Acquire) {
+        return Err(cancelled_failure());
+    }
+    if before != Ok(target.window)
+        || target.application.identity.process_id != target.window.process
+    {
+        return Err(target_changed());
+    }
     let application = query_application(target.application.identity.process_id);
     let after = query_window();
     if cancelled.load(Ordering::Acquire) {
         return Err(cancelled_failure());
     }
-    if before != Ok(target.window) || after != Ok(target.window) {
+    if after != Ok(target.window) {
         return Err(target_changed());
     }
     let current = application.map_err(|error| match error {
@@ -281,19 +308,23 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
                     "Windows folders require an absolute path",
                     None,
                 )
-            } else if !path.is_dir() {
-                failure(ErrorCode::NotFound, "Folder does not exist", None)
             } else {
-                shell_open(value, cancelled, target)
+                match path.metadata() {
+                    Ok(metadata) if metadata.is_dir() => shell_open(value, cancelled, target),
+                    Ok(_) => failure(ErrorCode::NotFound, "Folder does not exist", None),
+                    Err(error) => folder_metadata_failure(error),
+                }
             }
         }
         Method::LaunchApplication { value } => {
             if let Err(error) = check_target(cancelled, target) {
                 return error;
             }
-            applications::launch(value, &[])
-                .map(|_| ActionResult::success())
-                .unwrap_or_else(application_failure)
+            applications::launch_process_guarded(value, &[], || {
+                check_target(cancelled, target).map_err(EffectFailure)
+            })
+            .map(|_| ActionResult::success())
+            .unwrap_or_else(|error| error.0)
         }
         // Window close stays on the captured window; application-wide quit has no Windows plan.
         Method::WindowClose {}
@@ -329,6 +360,23 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
     }
 }
 
+fn folder_metadata_failure(error: std::io::Error) -> ActionResult {
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+            failure(ErrorCode::NotFound, "Folder does not exist", None)
+        }
+        std::io::ErrorKind::PermissionDenied => failure(
+            ErrorCode::AccessDenied,
+            "Cannot inspect folder",
+            error.raw_os_error().map(i64::from),
+        ),
+        _ => native_failure(
+            "Cannot inspect folder",
+            error.raw_os_error().unwrap_or(0) as u32,
+        ),
+    }
+}
+
 fn foreground_window_effect(
     cancelled: &AtomicBool,
     query: impl FnOnce() -> Result<windowing::WindowIdentity, windowing::Error>,
@@ -356,6 +404,21 @@ fn apply_window_effect(
     if let Err(error) = check_target(cancelled, target) {
         return error;
     }
+    let guard = || {
+        check_target(cancelled, target).map_err(EffectFailure)?;
+        if target.is_none() {
+            let current = windowing::foreground_window_identity();
+            if cancelled.load(Ordering::Acquire) {
+                return Err(EffectFailure(cancelled_failure()));
+            }
+            if current != Ok(window) {
+                return Err(EffectFailure(window_failure(
+                    windowing::Error::TargetChanged,
+                )));
+            }
+        }
+        Ok(())
+    };
     match method {
         Method::WindowClose {} => {
             if window.process == unsafe { GetCurrentProcessId() } {
@@ -365,25 +428,23 @@ fn apply_window_effect(
                     None,
                 );
             }
-            windowing::request_close(window)
-                .map(|_| ActionResult::success())
-                .unwrap_or_else(window_failure)
+            windowing::request_close_guarded(window, guard).map(|_| ActionResult::success())
         }
         Method::WindowMinimize {} => {
-            windowing::set_state(window, windowing::WindowState::Minimized)
+            windowing::set_state_guarded(window, windowing::WindowState::Minimized, guard)
                 .map(|_| ActionResult::success())
-                .unwrap_or_else(window_failure)
         }
-        Method::WindowPlacement { request } => windowing::place(window, *request, false)
-            .map(|_| ActionResult::success())
-            .unwrap_or_else(window_failure),
-        Method::WindowMove { request } => {
-            windowing::move_to_adjacent_display(window, *request, false)
+        Method::WindowPlacement { request } => {
+            windowing::place_guarded(window, *request, false, guard)
                 .map(|_| ActionResult::success())
-                .unwrap_or_else(window_failure)
+        }
+        Method::WindowMove { request } => {
+            windowing::move_to_adjacent_display_guarded(window, *request, false, guard)
+                .map(|_| ActionResult::success())
         }
         _ => unreachable!(),
     }
+    .unwrap_or_else(|error| error.0)
 }
 
 #[cfg(test)]
@@ -453,15 +514,18 @@ fn post(
             );
         }
     };
-    if expected.is_some() {
-        if let Err(error) = check_target(cancelled, expected) {
-            return error;
-        }
-    } else if windowing::foreground_window_identity() != Ok(window) {
-        return foreground_changed();
-    }
+    // All process metadata validation precedes sampling the keyboard. Only
+    // lightweight foreground and cancellation checks remain before insertion.
+    let current = windowing::foreground_window_identity();
     if cancelled.load(Ordering::Acquire) {
-        return failure(ErrorCode::InternalError, "Execution cancelled", None);
+        return cancelled_failure();
+    }
+    if current != Ok(window) {
+        return if expected.is_some() {
+            target_changed()
+        } else {
+            foreground_changed()
+        };
     }
     match transaction.insert(send) {
         Ok(()) => ActionResult::success(),

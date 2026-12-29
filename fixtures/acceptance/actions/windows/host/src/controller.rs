@@ -84,16 +84,22 @@ pub(super) fn run_from_args() -> Result<()> {
         output.is_absolute(),
         "Owned output directory must be absolute",
     )?;
-    let artifact_root =
-        env::var_os("VM_JOB_RUNNER_ARTIFACTS_DIR").filter(|value| !value.is_empty());
-    if let Some(root) = artifact_root.as_deref() {
+    let owned_guest_artifacts = env::var("DESKTOP_AUTOMATION_OWNED_GUEST").as_deref() == Ok("1");
+    if owned_guest_artifacts {
+        let root = env::var_os("DESKTOP_AUTOMATION_ARTIFACTS_DIR")
+            .ok_or("Provide the owned guest artifact directory for desktop capture")?;
+        let root = Path::new(&root);
         require(
-            Path::new(root).is_absolute(),
+            root.is_absolute(),
             "Owned guest artifact root must be absolute",
         )?;
+        let root = fs::canonicalize(root)?;
+        let parent = fs::canonicalize(output.parent().ok_or("Missing owned output parent")?)?;
+        require(
+            root.is_dir() && parent.starts_with(&root),
+            "Owned output must be inside the guest artifact directory",
+        )?;
     }
-    let owned_vm_artifacts =
-        artifact_root.is_some() && env::var("VM_JOB_RUNNER_OWNED_VM").as_deref() == Ok("1");
     let executable = env::current_exe()?;
     let target_exe = executable.with_file_name("desktop-actions-windows-acceptance-target.exe");
     require(
@@ -102,7 +108,7 @@ pub(super) fn run_from_args() -> Result<()> {
             && fs::canonicalize(target)? == fs::canonicalize(&target_exe)?,
         "The separate owned x64 desktop target is required",
     )?;
-    run(output, target_exe, owned_vm_artifacts)
+    run(output, target_exe, owned_guest_artifacts)
 }
 
 struct Context {
@@ -276,7 +282,7 @@ impl Snapshot {
     }
 }
 
-fn run(output: PathBuf, target_exe: PathBuf, owned_vm_artifacts: bool) -> Result<()> {
+fn run(output: PathBuf, target_exe: PathBuf, owned_guest_artifacts: bool) -> Result<()> {
     fs::create_dir(&output)?;
     let context = Context {
         output,
@@ -290,15 +296,15 @@ fn run(output: PathBuf, target_exe: PathBuf, owned_vm_artifacts: bool) -> Result
             .args(["--target", context.target.name()])
             .spawn()?,
     );
-    let result = check(&context, &mut target.0, owned_vm_artifacts);
+    let result = check(&context, &mut target.0, owned_guest_artifacts);
     if let Err(error) = &result {
-        record_failure(&context, error.as_ref(), owned_vm_artifacts);
+        record_failure(&context, error.as_ref(), owned_guest_artifacts);
     }
     target.close(context.target.latest());
     result
 }
 
-fn check(context: &Context, child: &mut Child, owned_vm_artifacts: bool) -> Result<()> {
+fn check(context: &Context, child: &mut Child, owned_guest_artifacts: bool) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let target = loop {
         require(
@@ -314,7 +320,7 @@ fn check(context: &Context, child: &mut Child, owned_vm_artifacts: bool) -> Resu
     require(target.process == child.id(), "Wrong owned target PID")?;
     let identity = target.identity();
     context.focus(identity)?;
-    if owned_vm_artifacts {
+    if owned_guest_artifacts {
         capture::verify_owned_target(identity)?;
         context.require_foreground(identity)?;
         context.step(

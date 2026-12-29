@@ -45,30 +45,33 @@ impl ErrorCode {
     }
 }
 
-/// Diagnostic input for an error factory. Optional fields may be omitted, never null.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ErrorSpec {
-    pub code: ErrorCode,
-    pub diagnostic_message: String,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub permission: Option<Permission>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub apple_script_error_number: Option<i64>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub native_code: Option<i64>,
+crate::serde_object::object_serde! {
+    "ErrorSpec";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// Diagnostic input for an error factory. Optional fields may be omitted, never null.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub struct ErrorSpec {
+        pub code: ErrorCode,
+        pub diagnostic_message: String,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        pub permission: Option<Permission>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        pub apple_script_error_number: Option<i64>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        pub native_code: Option<i64>,
+    }
 }
 
 /// Validated portable failure. Native codes require the executor's platform context.
@@ -204,17 +207,20 @@ pub enum SkipReason {
     NoFrontmostApplication,
     NoFocusedWindow,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "status",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ActionResult {
-    Success {},
-    Skipped { skip_reason: SkipReason },
-    Failure { error: ActionError },
+crate::serde_object::object_serde! {
+    "ActionResult";
+    #[serde(
+        tag = "status",
+        rename_all = "kebab-case",
+        rename_all_fields = "camelCase",
+        deny_unknown_fields
+    )]
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+    pub enum ActionResult {
+        Success {},
+        Skipped { skip_reason: SkipReason },
+        Failure { error: ActionError },
+    }
 }
 impl ActionResult {
     pub fn success() -> Self {
@@ -271,7 +277,7 @@ struct RawAttempt {
 }
 impl<'de> Deserialize<'de> for Attempt {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let raw = RawAttempt::deserialize(d)?;
+        let raw = RawAttempt::deserialize(crate::serde_object::Object(d))?;
         let permissions: BTreeSet<_> = raw.required_permissions.iter().copied().collect();
         if permissions.len() != raw.required_permissions.len() {
             return Err(D::Error::custom(
@@ -349,7 +355,7 @@ impl<'de> Deserialize<'de> for ActionExecutionReport {
             final_result: ActionResult,
             attempts: Vec<Attempt>,
         }
-        let raw = Raw::deserialize(d)?;
+        let raw = Raw::deserialize(crate::serde_object::Object(d))?;
         if raw.attempts.is_empty() {
             return Err(D::Error::custom("attempts must not be empty"));
         }
@@ -493,7 +499,10 @@ impl ActionExecution {
         }
         let Some(step) = steps.next() else {
             let report = match self.platform {
-                Platform::Macos => ActionExecutionReport::new(vec![]),
+                Platform::Macos => ActionExecutionReport::without_attempts(
+                    ErrorCode::UnsupportedAction,
+                    "ActionRequest is unsupported on macOS",
+                ),
                 Platform::Windows => ActionExecutionReport::without_attempts(
                     ErrorCode::UnsupportedAction,
                     "ActionRequest is unsupported on Windows",

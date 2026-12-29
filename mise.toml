@@ -5,55 +5,81 @@ min_version = "2026.10.15"
 activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
-[tasks.sdk-tooling]
-description = "Run the shared SDK development and distribution checks"
-vars.sdk_tooling_tool = """
-{%- set revision = read_toml(path='sdk-tooling.toml')['tooling']['revision'] -%}
-{%- if revision is matching(pat='^[0-9a-f]{40}$') -%}
-cargo:https://github.com/naviapps/rust-sdk-tooling[crate=sdk-tooling,bin=sdk-tooling,locked=true]@rev:{{ revision }}
-{%- else -%}
-{{ throw(message='Declare a full lowercase SDK Tooling SHA in sdk-tooling.toml') }}
-{%- endif -%}
-"""
-run = [
-  'mise install "{{ vars.sdk_tooling_tool }}"',
-  'mise exec "{{ vars.sdk_tooling_tool }}" -- sdk-tooling',
-]
+[vars]
+dprint_version = "0.67.2"
+
+[tasks.check]
+description = "Run source and quality checks"
+depends = ["check-source", "check-quality"]
 
 [tasks.check-source]
 description = "Check Rust formatting, lint and tests"
 run = [
   "cargo fmt --all -- --check",
+  "cargo fmt --all --manifest-path fixtures/consumers/rust/Cargo.toml -- --check",
+  "cargo fmt --all --manifest-path fixtures/acceptance/actions/windows/Cargo.toml -- --check",
   "cargo clippy --workspace --all-targets --locked --offline -- -D warnings",
   "cargo test --workspace --locked --offline",
 ]
 
 [tasks.check-quality]
-description = "Check unused Rust dependencies and workflow correctness"
+description = "Check document and config formatting, unused Rust dependencies and workflow correctness"
 run = [
+  "dprint check --config .dprint.json --config-discovery=false",
   "cargo-machete",
   "arbitre --profile=correctness --no-online --shellcheck= --pyflakes=",
 ]
 
 [tasks.check-quality.tools]
 arbitre = "3.1.0"
+dprint = "{{ vars.dprint_version }}"
 "github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
 
-[tasks.check]
-description = "Run source checks and lint"
-depends = ["check-source", "check-quality"]
-
-[tasks.rust-consumer]
-description = "Run an independent Rust Git consumer using a named plan"
-run = "mise run --skip-tools sdk-tooling -- rust-consumers"
+[tasks.format]
+description = "Format Rust sources, documents and configuration"
+tools.dprint = "{{ vars.dprint_version }}"
+run = [
+  "dprint fmt --config .dprint.json --config-discovery=false",
+  "cargo fmt --all",
+  "cargo fmt --all --manifest-path fixtures/consumers/rust/Cargo.toml",
+  "cargo fmt --all --manifest-path fixtures/acceptance/actions/windows/Cargo.toml",
+]
 
 [tasks.windows-acceptance]
-description = "Run a named Windows x64 acceptance plan"
-run = "mise run --skip-tools sdk-tooling -- windows-rust"
+description = "Check Windows x64 SDKs and owned acceptance fixtures"
+run = "pwsh -NoProfile -File scripts/check-windows.ps1"
+
+[tasks.check-consumer-graphs]
+description = "Verify independent consumer dependency boundaries"
+run = "sh scripts/check-consumer-graph.sh all"
+
+[tasks.check-package]
+description = "Verify the nine crates.io package archives and builds"
+run = "cargo package --workspace --exclude desktop-applications-macos-acceptance --exclude desktop-applications-windows-acceptance --locked --offline --allow-dirty"
+
+[tasks.check-notices]
+description = "Verify the macOS registry notice supplements"
+tools."cargo:cargo-license-notices" = { version = "0.1.0", locked = true }
+run = "cargo-license-notices check --supplements legal/registry-supplements --package desktop-actions-macos --package desktop-applications-macos --package window-management-macos --target aarch64-apple-darwin --target x86_64-apple-darwin"
 
 [tasks.check-distribution]
-description = "Verify registry notices and installed Rust consumers on macOS"
-run = [{ task = "sdk-tooling", args = ["distribution", "check", "--platform", "macos"] }]
+description = "Run independent Cargo consumers and verify registry notices"
+depends = ["check-consumers", "check-notices"]
+
+[tasks.check-consumers]
+description = "Run independent Cargo consumers in each feature mode"
+depends = ["check-consumer-graphs"]
+run = [
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer --features macos",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer --features windows",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer --features macos",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer --features windows",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer --features macos",
+  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer --features windows",
+]
 
 [tasks.clean]
 description = "Remove Cargo build artifacts from target"

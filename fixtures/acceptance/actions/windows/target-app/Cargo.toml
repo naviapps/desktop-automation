@@ -2,8 +2,8 @@
 name = "desktop-actions-windows-acceptance-target"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 publish.workspace = true
+rust-version.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 serde.workspace = true

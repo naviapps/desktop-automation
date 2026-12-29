@@ -3,9 +3,11 @@ name = "desktop-actions-windows"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
+description = "Execute desktop actions on Windows"
 
 [target.'cfg(windows)'.dependencies]
 desktop-actions.workspace = true

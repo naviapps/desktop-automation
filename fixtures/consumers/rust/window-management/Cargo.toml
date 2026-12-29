@@ -1,0 +1,14 @@
+[package]
+name = "window-management-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+macos = ["dep:window-management-macos"]
+windows = ["dep:window-management-windows"]
+
+[dependencies]
+window-management = { version = "0.1.0", path = "../../../../crates/window-management" }
+window-management-macos = { version = "0.1.0", path = "../../../../crates/window-management-macos", optional = true }
+window-management-windows = { version = "0.1.0", path = "../../../../crates/window-management-windows", optional = true }

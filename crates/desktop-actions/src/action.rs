@@ -6,19 +6,22 @@ use window_management::{MoveRequest, PlacementRequest};
 
 pub const ENVELOPE_VERSION: i64 = 1;
 
-/// The input attached to an action. Tagged form is used in metadata and language bindings;
-/// the action's storage form carries only the value because its kind already determines shape.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    tag = "shape",
-    content = "value",
-    rename_all = "kebab-case",
-    deny_unknown_fields
-)]
-pub enum ActionInput {
-    String(String),
-    WindowPlacement(PlacementRequest),
-    WindowMove(MoveRequest),
+crate::serde_object::object_serde! {
+    "ActionInput";
+    #[serde(
+        tag = "shape",
+        content = "value",
+        rename_all = "kebab-case",
+        deny_unknown_fields
+    )]
+    /// The input attached to an action. Tagged form is used in metadata and language bindings;
+    /// the action's storage form carries only the value because its kind already determines shape.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub enum ActionInput {
+        String(String),
+        WindowPlacement(PlacementRequest),
+        WindowMove(MoveRequest),
+    }
 }
 impl ActionInput {
     /// Decode standalone tagged JSON and normalize it before handing it to a binding.
@@ -90,7 +93,8 @@ impl ActionRequest {
         self.input.as_ref()
     }
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
-        let raw: RawAction<&RawValue> = serde_json::from_slice(data).map_err(CodecError::json)?;
+        let raw: RawAction<&RawValue> =
+            crate::serde_object::from_slice(data).map_err(CodecError::json)?;
         Self::from_raw(raw)
     }
     fn from_raw(raw: RawAction<impl Borrow<RawValue>>) -> Result<Self, CodecError> {
@@ -128,7 +132,8 @@ impl ActionRequest {
         serde_json::to_vec(self).expect("finite normalized action")
     }
     pub fn decode_envelope(data: &[u8]) -> Result<Self, CodecError> {
-        let raw: RawEnvelope<'_> = serde_json::from_slice(data).map_err(CodecError::json)?;
+        let raw: RawEnvelope<'_> =
+            crate::serde_object::from_slice(data).map_err(CodecError::json)?;
         if raw.version != ENVELOPE_VERSION {
             return Err(CodecError {
                 code: CodecErrorCode::UnsupportedVersion,
@@ -172,8 +177,10 @@ impl Serialize for ActionRequest {
 impl<'de> Deserialize<'de> for ActionRequest {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         // Generic deserializers such as JSON readers cannot lend input bytes.
-        Self::from_raw(RawAction::<Box<RawValue>>::deserialize(deserializer)?)
-            .map_err(D::Error::custom)
+        Self::from_raw(RawAction::<Box<RawValue>>::deserialize(
+            crate::serde_object::Object(deserializer),
+        )?)
+        .map_err(D::Error::custom)
     }
 }
 #[derive(Deserialize)]

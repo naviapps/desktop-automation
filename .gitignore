@@ -11,5 +11,5 @@ xcuserdata/
 /target/
 /.deps/
 /.native-build/
-/fixtures/acceptance/actions/windows/host/target/
-/fixtures/acceptance/actions/windows/target-app/target/
+/fixtures/acceptance/actions/windows/target/
+/fixtures/consumers/rust/target/

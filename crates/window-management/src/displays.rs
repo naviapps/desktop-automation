@@ -1,5 +1,5 @@
-use crate::{Rect, exact_geometry::ExactRect};
-use std::{cell::LazyCell, cmp::Ordering};
+use crate::Rect;
+use std::cmp::Ordering;
 /// Immutable display metadata. The identifier belongs to its native platform.
 #[derive(Debug, Clone, Copy)]
 pub struct Display {
@@ -7,7 +7,8 @@ pub struct Display {
     pub frame: Rect,
     /// Usable area excluding native system surfaces.
     pub visible_frame: Rect,
-    /// Native display identifier when present (zero is valid).
+    /// Native display identifier when present (zero is valid). The OS can
+    /// invalidate or reuse it when the display configuration changes.
     pub identifier: Option<u64>,
     /// Whether this is the primary display.
     pub is_main: bool,
@@ -26,43 +27,38 @@ pub enum DisplayQuery {
 
 fn containing_window(displays: &[Display], window: Rect) -> Option<usize> {
     let window = window.normalized();
+    let center = (
+        window.x + window.width / 2.0,
+        window.y + window.height / 2.0,
+    );
     if window.width == 0.0 || window.height == 0.0 {
-        let center = ExactRect::from_normalized(window).floored_center();
-        return first_matching(displays, |d| {
-            ExactRect::from_normalized(d.frame.normalized()).contains_point(&center)
-        });
+        return first_matching(displays, |d| d.frame.contains(center.0, center.1));
     }
 
-    let mut overlaps = displays.iter().enumerate().filter_map(|(index, display)| {
-        let frame = display.frame.normalized();
-        window.overlaps_normalized(frame).then_some((index, frame))
-    });
-    let first = overlaps.next()?;
-    // The exact overlap predicate is enough when only one display overlaps.
-    let Some(second) = overlaps.next() else {
-        return Some(first.0);
-    };
-
-    let exact_window = &LazyCell::new(|| ExactRect::from_normalized(window));
-    // Center containment matters only for equal positive areas. Compute the
-    // center once and defer each display's containment check to such a tie.
-    let center = &LazyCell::new(|| exact_window.floored_center());
-    [first, second]
-        .into_iter()
-        .chain(overlaps)
-        .filter_map(|(index, frame)| {
-            let frame = ExactRect::from_normalized(frame);
-            let area = exact_window.overlap_area(&frame)?;
-            let contains_center = LazyCell::new(move || frame.contains_point(center));
-            Some((index, area, contains_center))
+    displays
+        .iter()
+        .enumerate()
+        .filter_map(|(index, display)| {
+            let frame = display.frame.normalized();
+            let width =
+                (window.x + window.width).min(frame.x + frame.width) - window.x.max(frame.x);
+            let height =
+                (window.y + window.height).min(frame.y + frame.height) - window.y.max(frame.y);
+            let area = width * height;
+            (width > 0.0 && height > 0.0 && area.is_finite() && area > 0.0).then_some((index, area))
         })
-        .max_by(|(a, a_area, a_center), (b, b_area, b_center)| {
+        .max_by(|(a, a_area), (b, b_area)| {
             a_area
-                .cmp(b_area)
-                .then_with(|| LazyCell::force(a_center).cmp(LazyCell::force(b_center)))
+                .total_cmp(b_area)
+                .then_with(|| {
+                    displays[*a]
+                        .frame
+                        .contains(center.0, center.1)
+                        .cmp(&displays[*b].frame.contains(center.0, center.1))
+                })
                 .then_with(|| compare_order(displays, *b, *a))
         })
-        .map(|(index, _, _)| index)
+        .map(|(index, _)| index)
 }
 
 fn compare_order(displays: &[Display], a: usize, b: usize) -> Ordering {

@@ -322,6 +322,16 @@ pub fn launch_process(
     executable: &str,
     arguments: &[String],
 ) -> Result<std::process::Child, Error> {
+    launch_process_guarded(executable, arguments, || Ok(()))
+}
+
+/// Validates the executable and prepares its command before calling the host's
+/// guard. A rejected guard prevents process creation.
+pub fn launch_process_guarded<E: From<Error>>(
+    executable: &str,
+    arguments: &[String],
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<std::process::Child, E> {
     let path = Path::new(executable);
     if !path.is_absolute()
         || !path
@@ -330,20 +340,22 @@ pub fn launch_process(
         || executable.encode_utf16().any(|c| c == 0)
         || arguments.iter().any(|s| s.contains('\0'))
     {
-        return Err(Error::InvalidInput);
+        return Err(Error::InvalidInput.into());
     }
     match path.metadata() {
         Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return Err(Error::InvalidInput),
+        Ok(_) => return Err(Error::InvalidInput.into()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Error::Unavailable);
+            return Err(Error::Unavailable.into());
         }
-        Err(error) => return Err(Error::Native(error.raw_os_error().unwrap_or(0) as u32)),
+        Err(error) => return Err(Error::Native(error.raw_os_error().unwrap_or(0) as u32).into()),
     }
-    std::process::Command::new(path)
-        .args(arguments)
+    let mut command = std::process::Command::new(path);
+    command.args(arguments);
+    guard()?;
+    command
         .spawn()
-        .map_err(|e| Error::Native(e.raw_os_error().unwrap_or(0) as u32))
+        .map_err(|e| Error::Native(e.raw_os_error().unwrap_or(0) as u32).into())
 }
 
 #[cfg(test)]
@@ -361,6 +373,23 @@ mod tests {
         assert_eq!(
             launch(missing.to_str().unwrap(), &[]),
             Err(Error::Unavailable)
+        );
+    }
+
+    #[test]
+    fn rejected_prelaunch_guard_prevents_process_creation() {
+        let executable = std::env::current_exe().unwrap();
+        let result =
+            launch_process_guarded(executable.to_str().unwrap(), &["--list".into()], || {
+                Err(Error::RequestRejected)
+            });
+        assert_eq!(result.err(), Some(Error::RequestRejected));
+        assert_eq!(
+            launch_process_guarded("relative.exe", &[], || -> Result<(), Error> {
+                panic!("Invalid executable must reject before the launch guard")
+            })
+            .err(),
+            Some(Error::InvalidInput)
         );
     }
 

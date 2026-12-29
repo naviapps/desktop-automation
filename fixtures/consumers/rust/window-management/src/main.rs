@@ -99,9 +99,7 @@ fn main() {
     check_macos_window_management();
     #[cfg(all(feature = "windows", windows))]
     check_windows_window_management();
-    println!(
-        "Standalone Rust Git WindowManagement consumer passed placement and display selection."
-    );
+    println!("Window Management consumer passed placement and display selection.");
 }
 
 #[cfg(all(feature = "macos", target_os = "macos"))]

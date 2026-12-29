@@ -67,6 +67,7 @@ impl Drop for Scratch {
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Ready {
     handle: u64,
+    child: u64,
     process: u32,
     thread: u32,
 }
@@ -270,7 +271,7 @@ fn expect_error<T>(result: std::result::Result<T, Error>, expected: Error) {
     assert_eq!(result.err(), Some(expected));
 }
 
-fn check_geometry(identity: WindowIdentity, desired: Rect) -> Result<usize> {
+fn check_geometry(identity: WindowIdentity, child: WindowIdentity, desired: Rect) -> Result<usize> {
     let wrong_process = WindowIdentity {
         process: identity.process.wrapping_add(1).max(1),
         ..identity
@@ -352,6 +353,61 @@ fn check_geometry(identity: WindowIdentity, desired: Rect) -> Result<usize> {
         area: DisplayArea::Visible,
         inset,
     };
+    let child_before = native::window(child)?;
+    expect_error(native::set_frame(child, desired), Error::InvalidInput);
+    expect_error(
+        native::place(child, placement(0), false),
+        Error::InvalidInput,
+    );
+    expect_error(
+        native::move_to_adjacent_display(
+            child,
+            MoveRequest {
+                direction: CycleDirection::Next,
+                preserves_relative_position: true,
+            },
+            false,
+        ),
+        Error::InvalidInput,
+    );
+    expect_error(
+        native::set_state(child, WindowState::Minimized),
+        Error::InvalidInput,
+    );
+    expect_error(native::request_close(child), Error::InvalidInput);
+    assert_eq!(native::window(child)?.frame, child_before.frame);
+
+    // A guard can reject after geometry and native state preparation without
+    // submitting a move, state change or close to the owned process.
+    let rejected = || Err(Error::TargetChanged);
+    expect_error(
+        native::place_guarded(identity, placement(0), false, rejected),
+        Error::TargetChanged,
+    );
+    expect_error(
+        native::move_to_adjacent_display_guarded(
+            identity,
+            MoveRequest {
+                direction: CycleDirection::Next,
+                preserves_relative_position: true,
+            },
+            false,
+            rejected,
+        ),
+        Error::TargetChanged,
+    );
+    expect_error(
+        native::set_state_guarded(identity, WindowState::Minimized, rejected),
+        Error::TargetChanged,
+    );
+    expect_error(
+        native::request_close_guarded(identity, rejected),
+        Error::TargetChanged,
+    );
+    let unchanged = native::window(identity)?;
+    assert_eq!(unchanged.frame, desired);
+    assert!(!unchanged.minimized);
+
     let left = native::place(identity, placement(0), false)?.frame;
     let placed = native::place(identity, placement(1), false)?.frame;
     let seam = (area.x + area.width / 2.0).round();
@@ -511,7 +567,12 @@ fn run_owned(executable: &Path, output: &Path) -> Result<()> {
         Ok((!cloaked(identity)? && visible(identity)?).then_some(()))
     })?;
 
-    let display_count = check_geometry(identity, desired)?;
+    let child_identity = WindowIdentity {
+        handle: ready.child,
+        ..identity
+    };
+    assert_eq!(identify(handle(child_identity)), child_identity);
+    let display_count = check_geometry(identity, child_identity, desired)?;
     check_states(identity)?;
     native::set_frame(identity, desired)?;
     assert_ne!(
@@ -552,6 +613,7 @@ fn run_owned(executable: &Path, output: &Path) -> Result<()> {
             "physical frame, z order and fractional filtered hit testing",
             "DWM cloak and explicit identity access",
             "identity and input rejection, constrained frame, placement and movement",
+            "child window effects and guarded submissions rejected without touching owned targets",
             "fractional grid placement shares rounded pixel boundaries",
             "minimize, maximize and restore with thread DPI restoration",
             "queued close refusal, normal exit and stale identity",

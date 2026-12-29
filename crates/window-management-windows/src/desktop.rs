@@ -102,8 +102,21 @@ fn verify_identity(hwnd: HWND, expected: WindowIdentity) -> Result<(), Error> {
 }
 fn checked(value: WindowIdentity) -> Result<HWND, Error> {
     let hwnd = input_handle(value)?;
-    verify_identity(hwnd, value)?;
+    verify_effect_target(hwnd, value)?;
     Ok(hwnd)
+}
+
+fn verify_effect_target(hwnd: HWND, expected: WindowIdentity) -> Result<(), Error> {
+    verify_identity(hwnd, expected)?;
+    // Public frame coordinates are in virtual-desktop space. Child HWNDs
+    // use parent-relative placement coordinates and are outside this API.
+    if unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32 & WS_CHILD != 0
+        || unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd
+        || hwnd == unsafe { GetDesktopWindow() }
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
 }
 fn window_failure(hwnd: HWND, expected: WindowIdentity) -> Error {
     let error = native_error();
@@ -383,13 +396,17 @@ fn read_displays() -> Result<Vec<Display>, Error> {
 /// native frame, which can differ when an application imposes size constraints.
 pub fn set_frame(value: WindowIdentity, frame: Rect) -> Result<WindowSnapshot, Error> {
     let _dpi = DpiContext::enter()?;
-    write_frame(value, frame)
+    write_frame(value, frame, || Ok(()))
 }
 
-fn write_frame(value: WindowIdentity, frame: Rect) -> Result<WindowSnapshot, Error> {
+fn write_frame<E: From<Error>>(
+    value: WindowIdentity,
+    frame: Rect,
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<WindowSnapshot, E> {
     let hwnd = checked(value)?;
     if frame.width < 0.0 || frame.height < 0.0 {
-        return Err(Error::InvalidInput);
+        return Err(Error::InvalidInput.into());
     }
     let (x, y, w, h) = (
         frame_coordinate(frame.x).ok_or(Error::InvalidInput)?,
@@ -397,24 +414,37 @@ fn write_frame(value: WindowIdentity, frame: Rect) -> Result<WindowSnapshot, Err
         frame_coordinate(frame.width).ok_or(Error::InvalidInput)?,
         frame_coordinate(frame.height).ok_or(Error::InvalidInput)?,
     );
+    guard()?;
+    verify_effect_target(hwnd, value)?;
     if unsafe { SetWindowPos(hwnd, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) } == 0 {
-        return Err(window_failure(hwnd, value));
+        return Err(window_failure(hwnd, value).into());
     }
-    snapshot(hwnd, Some(value))
+    Ok(snapshot(hwnd, Some(value))?)
 }
 
 fn capture_frame(value: WindowIdentity) -> Result<(HWND, Rect), Error> {
     let hwnd = checked(value)?;
     let frame = read_frame(hwnd, value)?;
-    verify_identity(hwnd, value)?;
+    verify_effect_target(hwnd, value)?;
     Ok((hwnd, frame))
 }
+
 /// Place a captured window using the same request resolution as other adapters.
 pub fn place(
     value: WindowIdentity,
     request: PlacementRequest,
     fallback: bool,
 ) -> Result<WindowSnapshot, Error> {
+    place_guarded(value, request, fallback, || Ok(()))
+}
+
+/// Resolve placement before calling the host's guard immediately before submission.
+pub fn place_guarded<E: From<Error>>(
+    value: WindowIdentity,
+    request: PlacementRequest,
+    fallback: bool,
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<WindowSnapshot, E> {
     let _dpi = DpiContext::enter()?;
     let (_, current_frame) = capture_frame(value)?;
     let displays = read_displays()?;
@@ -425,14 +455,25 @@ pub fn place(
         fallback,
     )
     .ok_or(Error::Unavailable)?;
-    write_frame(value, frame)
+    write_frame(value, frame, guard)
 }
+
 /// Move a captured window between displays without changing the global DPI context.
 pub fn move_to_adjacent_display(
     value: WindowIdentity,
     request: MoveRequest,
     fallback: bool,
 ) -> Result<WindowSnapshot, Error> {
+    move_to_adjacent_display_guarded(value, request, fallback, || Ok(()))
+}
+
+/// Resolve movement before calling the host's guard immediately before submission.
+pub fn move_to_adjacent_display_guarded<E: From<Error>>(
+    value: WindowIdentity,
+    request: MoveRequest,
+    fallback: bool,
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<WindowSnapshot, E> {
     let _dpi = DpiContext::enter()?;
     let (hwnd, current) = capture_frame(value)?;
     let displays = read_displays()?;
@@ -443,23 +484,28 @@ pub fn move_to_adjacent_display(
         current,
         plan,
         |identity, frame| {
-            verify_identity(hwnd, identity)?;
-            snapshot_metadata(hwnd, identity, frame)
+            verify_effect_target(hwnd, identity)?;
+            Ok(snapshot_metadata(hwnd, identity, frame)?)
         },
         write_frame,
+        guard,
     )
 }
 
-fn apply_movement(
+fn apply_movement<E, G: FnOnce() -> Result<(), E>>(
     identity: WindowIdentity,
     current: Rect,
     plan: MovementPlan,
-    retain_snapshot: impl FnOnce(WindowIdentity, Rect) -> Result<WindowSnapshot, Error>,
-    write_frame: impl FnOnce(WindowIdentity, Rect) -> Result<WindowSnapshot, Error>,
-) -> Result<WindowSnapshot, Error> {
+    retain_snapshot: impl FnOnce(WindowIdentity, Rect) -> Result<WindowSnapshot, E>,
+    write_frame: impl FnOnce(WindowIdentity, Rect, G) -> Result<WindowSnapshot, E>,
+    guard: G,
+) -> Result<WindowSnapshot, E> {
     match plan.frame_to_write(current) {
-        Some(frame) => write_frame(identity, frame),
-        None => retain_snapshot(identity, current),
+        Some(frame) => write_frame(identity, frame, guard),
+        None => {
+            guard()?;
+            retain_snapshot(identity, current)
+        }
     }
 }
 
@@ -471,6 +517,15 @@ mod movement_tests;
 /// Request a native state change and sample its immediate result. Callers that
 /// need to observe completion must query the window again after asynchronous UI work.
 pub fn set_state(value: WindowIdentity, state: WindowState) -> Result<WindowSnapshot, Error> {
+    set_state_guarded(value, state, || Ok(()))
+}
+
+/// Read native placement before checking the host's guard and submitting a state request.
+pub fn set_state_guarded<E: From<Error>>(
+    value: WindowIdentity,
+    state: WindowState,
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<WindowSnapshot, E> {
     let _dpi = DpiContext::enter()?;
     let hwnd = checked(value)?;
     let mut placement = WINDOWPLACEMENT {
@@ -478,26 +533,37 @@ pub fn set_state(value: WindowIdentity, state: WindowState) -> Result<WindowSnap
         ..Default::default()
     };
     if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
-        return Err(window_failure(hwnd, value));
+        return Err(window_failure(hwnd, value).into());
     }
     placement.showCmd = match state {
         WindowState::Normal => SW_SHOWNOACTIVATE as u32,
         WindowState::Minimized => SW_SHOWMINNOACTIVE as u32,
         WindowState::Maximized => SW_SHOWMAXIMIZED as u32,
     };
-    verify_identity(hwnd, value)?;
+    guard()?;
+    verify_effect_target(hwnd, value)?;
     if unsafe { SetWindowPlacement(hwnd, &placement) } == 0 {
-        return Err(window_failure(hwnd, value));
+        return Err(window_failure(hwnd, value).into());
     }
-    snapshot(hwnd, Some(value))
+    Ok(snapshot(hwnd, Some(value))?)
 }
 
 /// Post an ordinary close request after checking native identity. Success means
 /// accepted by the native queue, not that the application closed or saved data.
 pub fn request_close(value: WindowIdentity) -> Result<(), Error> {
+    request_close_guarded(value, || Ok(()))
+}
+
+/// Check the host's guard before posting a close request to the recorded window.
+pub fn request_close_guarded<E: From<Error>>(
+    value: WindowIdentity,
+    guard: impl FnOnce() -> Result<(), E>,
+) -> Result<(), E> {
     let hwnd = checked(value)?;
+    guard()?;
+    verify_effect_target(hwnd, value)?;
     if unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } == 0 {
-        Err(window_failure(hwnd, value))
+        Err(window_failure(hwnd, value).into())
     } else {
         Ok(())
     }

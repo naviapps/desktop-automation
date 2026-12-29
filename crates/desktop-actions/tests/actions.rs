@@ -180,6 +180,10 @@ fn decoded_text_releases_large_input_padding() {
 #[test]
 fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_keys() {
     for bad in [
+        r#"["action.editing.copy"]"#,
+        r#"["action.workspace.open-url","https://example.com"]"#,
+        r#"{"kind":"action.window.move","input":["next",false]}"#,
+        r#"{"kind":"action.window.placement","input":{"placement":["fill"]}}"#,
         r#"{"kind":"action.editing.copy","input":null}"#,
         r#"{"kind":"action.editing.copy","input":"text"}"#,
         r#"{"kind":"action.editing.copy","unknown":true}"#,
@@ -198,6 +202,7 @@ fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_k
         r#"{"kind":"action.window.move","input":{"direction":"next","direction":"previous"}}"#,
     ] {
         assert!(ActionRequest::decode(bad.as_bytes()).is_err(), "{bad}");
+        assert!(serde_json::from_str::<ActionRequest>(bad).is_err(), "{bad}");
         let envelope = format!(r#"{{"version":1,"action":{bad}}}"#);
         assert!(
             ActionRequest::decode_envelope(envelope.as_bytes()).is_err(),
@@ -219,6 +224,8 @@ fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_k
         Some(2)
     );
     for bad in [
+        r#"[1,{"kind":"action.editing.copy"}]"#,
+        r#"{"version":1,"action":["action.editing.copy"]}"#,
         r#"{"version":1,"version":2,"action":{"kind":"action.editing.copy"}}"#,
         r#"{"version":1,"extra":true,"action":{"kind":"action.editing.copy"}}"#,
         r#"{"version":1.0,"action":{"kind":"action.editing.copy"}}"#,
@@ -228,6 +235,19 @@ fn strict_action_boundaries_reject_typos_nulls_mismatched_shapes_and_duplicate_k
             "{bad}"
         );
     }
+}
+
+#[test]
+fn tagged_action_values_require_object_wire_shapes() {
+    assert!(ActionInput::decode(br#"["string","text"]"#).is_err());
+    assert!(serde_json::from_str::<ActionInput>(r#"["string","text"]"#).is_err());
+    assert!(serde_json::from_str::<desktop_actions::Method>(r#"["key-event",0,1]"#).is_err());
+    assert!(
+        serde_json::from_str::<desktop_actions::InputParameter>(
+            r#"["Name","Description",{"shape":"string","value":"text"}]"#
+        )
+        .is_err()
+    );
 }
 #[test]
 fn native_values_normalize_strings_and_shared_window_requests_once() {
@@ -292,43 +312,4 @@ fn window_request_equality_equates_signed_zero_and_distinguishes_exact_display_i
         .unwrap()
     };
     assert_ne!(display(u64::MAX), display(u64::MAX - 1));
-}
-
-#[test]
-fn hyphenated_keys_and_platform_mapping_remain_physical() {
-    for input in ["ctrl-page-down", "ctrl+page-down", "ctrl page-down"] {
-        assert_eq!(
-            parse_shortcut(input),
-            Some(KeyStroke {
-                usage: 0x4e,
-                modifiers: 8
-            })
-        );
-    }
-    for input in ["ctrl--page-down", "⌘--x", "cmd-", "shift+shift+1"] {
-        assert!(parse_shortcut(input).is_none(), "{input}");
-    }
-    let cmd_c = parse_shortcut("⌘C").unwrap();
-    assert_eq!(cmd_c.usage, 6);
-    assert_eq!(macos_key_code(cmd_c.usage), Some(8));
-    assert!(parse_shortcut("ctrl+f24").is_some());
-    assert_eq!(macos_key_code(0x73), None);
-}
-
-#[test]
-fn bare_return_symbol_matches_text_presentation_and_named_return() {
-    let expected = Some(KeyStroke {
-        usage: 0x28,
-        modifiers: ModifierFlags::META,
-    });
-    assert_eq!(
-        parse_shortcut("⌘\u{21a9}"),
-        expected,
-        "The bare U+21A9 Return symbol must parse as Command-Return"
-    );
-    assert_eq!(parse_shortcut("⌘\u{21a9}\u{fe0e}"), expected);
-    assert_eq!(parse_shortcut("cmd+return"), expected);
-    assert_eq!(macos_key_code(0x28), Some(0x24));
-    assert!(parse_shortcut("⌘\u{21a9}\u{fe0f}").is_none());
-    assert!(parse_shortcut("⌘⌘\u{21a9}").is_none());
 }

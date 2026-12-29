@@ -2,17 +2,14 @@
 
 use crate::bundle_identifier_matches;
 use desktop_applications::{LaunchLookup, plan_application_launch, select_display_name};
-use objc2::{
-    rc::autoreleasepool,
-    runtime::{AnyObject, Bool},
-};
+use objc2::{rc::autoreleasepool, runtime::AnyObject};
 use objc2_core_foundation::CFBundle;
 use objc2_foundation::{
     NSBundle, NSCharacterSet, NSData, NSDictionary, NSFileManager, NSNotFound,
     NSPropertyListMutabilityOptions, NSPropertyListSerialization, NSString, NSURL,
 };
 use std::{
-    ffi::{CStr, OsStr},
+    ffi::{CStr, CString, OsStr},
     fmt::Write as _,
     fs::{self, OpenOptions},
     io::Read,
@@ -54,7 +51,7 @@ pub fn selected_bundle_at_url(url: &NSURL) -> Option<SelectedBundleInfo> {
         if !url.isFileURL() {
             return None;
         }
-        let bundle = NSBundle::bundleWithURL(url)?;
+        NSBundle::bundleWithURL(url)?;
         let mut localized = [0; libc::PATH_MAX as usize];
         // The directory API reads fresh metadata and understands Foundation bundle layouts.
         let (identifier, names) = CFBundle::info_dictionary_in_directory(Some(url.as_ref()))
@@ -76,7 +73,7 @@ pub fn selected_bundle_at_url(url: &NSURL) -> Option<SelectedBundleInfo> {
         };
         Some(SelectedBundleInfo {
             identifier,
-            display_name: display_name(names, localization_path(&bundle, &mut localized))
+            display_name: display_name(names, localization_path(url, &mut localized))
                 .unwrap_or_else(|| bundle_filename(url)),
             launch_target,
         })
@@ -91,37 +88,36 @@ pub fn installed_name_at_url(url: &NSURL, identifier_only: bool) -> Option<Insta
         }
         let mut path = [0; libc::PATH_MAX as usize];
         let mut localized = [0; libc::PATH_MAX as usize];
-        let mut info = filesystem_path(url, &mut path)
-            .map(|path| {
-                let bundle_path = Path::new(OsStr::from_bytes(path.to_bytes()));
-                if !identifier_only && let Some(bundle) = NSBundle::bundleWithURL(url) {
-                    let localization = localization_path(&bundle, &mut localized);
-                    let (identifier, names) =
-                        read(&info_plist(bundle_path), bundle_names).unwrap_or_default();
-                    return InstalledName {
-                        identifier,
-                        display_name: display_name(names, localization),
+        let bundle = filesystem_path(url, &mut path)
+            .map(|path| Path::new(OsStr::from_bytes(path.to_bytes())));
+        let (identifier, names) = bundle
+            .and_then(|bundle| {
+                read(&bundle_layout(bundle).info_plist(bundle), |plist| {
+                    let identifier = string(plist, IDENTIFIER_KEY).map(|value| value.to_string());
+                    let names = if identifier_only {
+                        Default::default()
+                    } else {
+                        name_values(plist)
                     };
-                }
-                let identifier = read(&info_plist(bundle_path), |plist| {
-                    string(plist, IDENTIFIER_KEY).map(|value| value.to_string())
+                    (identifier, names)
                 })
-                .flatten();
-                InstalledName {
-                    identifier,
-                    display_name: None,
-                }
             })
             .unwrap_or_default();
-        if !identifier_only {
+        let display_name = if identifier_only {
+            None
+        } else {
             if !NSFileManager::defaultManager().fileExistsAtPath(url.path()?.as_ref()) {
                 return None;
             }
-            if info.display_name.is_none() {
-                info.display_name = Some(bundle_filename(url));
-            }
-        }
-        Some(info)
+            Some(
+                display_name(names, localization_path(url, &mut localized))
+                    .unwrap_or_else(|| bundle_filename(url)),
+            )
+        };
+        Some(InstalledName {
+            identifier,
+            display_name,
+        })
     })
 }
 
@@ -131,12 +127,15 @@ fn bundle_filename(url: &NSURL) -> String {
         .map_or_else(String::new, |name| name.to_string())
 }
 
-fn localization_path<'a>(bundle: &NSBundle, buffer: &'a mut [u8]) -> Option<&'a Path> {
-    let resource = bundle.URLForResource_withExtension(
-        Some(&NSString::from_str("InfoPlist")),
-        Some(&NSString::from_str("strings")),
+fn localization_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a Path> {
+    // The directory lookup selects resources anew, including nonlocalized files.
+    let resource = CFBundle::resource_url_in_directory(
+        Some(url.as_ref()),
+        Some(NSString::from_str("InfoPlist").as_ref()),
+        Some(NSString::from_str("strings").as_ref()),
+        None,
     )?;
-    let path = filesystem_path(&resource, buffer)?;
+    let path = filesystem_path(resource.as_ref(), buffer)?;
     Some(Path::new(OsStr::from_bytes(path.to_bytes())))
 }
 
@@ -220,56 +219,101 @@ fn can_open(path: &CStr, expected_identifier: Option<&NSString>) -> bool {
         if !directory.is_absolute() {
             return false;
         }
-        if let Some(expected) = expected_identifier {
-            // The identifier must come from fresh bytes, before consulting NSBundle's cache.
-            let matches = read(&info_plist(directory), |plist| {
-                string(plist, IDENTIFIER_KEY)
-                    .is_some_and(|identifier| bundle_identifier_matches(&identifier, expected))
-            });
-            if matches != Some(true) {
-                return false;
+        // Resolve aliases for executable lookup and the bundle-derived executable name.
+        // The caller keeps its original URL for the request.
+        let Ok(directory) = directory.canonicalize() else {
+            return false;
+        };
+        if !directory.is_dir() {
+            return false;
+        }
+        let layout = bundle_layout(&directory);
+        // The admission keys must come from the same current, bounded plist read.
+        let executable = read(&layout.info_plist(&directory), |plist| {
+            if !string(plist, "CFBundlePackageType")
+                .is_some_and(|value| value.isEqualToString(&NSString::from_str("APPL")))
+                || expected_identifier.is_some_and(|expected| {
+                    !string(plist, IDENTIFIER_KEY)
+                        .is_some_and(|identifier| bundle_identifier_matches(&identifier, expected))
+                })
+            {
+                return None;
             }
-        }
-        // SAFETY: path is a nonnull C string that remains valid for the call.
-        let url = unsafe {
-            NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
-                NonNull::new(path.as_ptr().cast_mut()).expect("a C string is nonnull"),
-                true,
-                None,
-            )
-        };
-        let Some(bundle) = NSBundle::bundleWithURL(&url) else {
-            return false;
-        };
-        if !bundle
-            .objectForInfoDictionaryKey(&NSString::from_str("CFBundlePackageType"))
-            .and_then(|value| value.downcast::<NSString>().ok())
-            .is_some_and(|value| value.isEqualToString(&NSString::from_str("APPL")))
-        {
-            return false;
-        }
-        let Some(executable) = bundle.executableURL().filter(|url| url.isFileURL()) else {
-            return false;
-        };
-        let Some(path) = executable.path() else {
-            return false;
-        };
-        let files = NSFileManager::defaultManager();
-        let mut is_directory = Bool::NO;
-        // SAFETY: is_directory remains writable throughout the call.
-        (unsafe { files.fileExistsAtPath_isDirectory(&path, &mut is_directory) })
-            && !is_directory.as_bool()
-            && files.isExecutableFileAtPath(&path)
+            let name = bundle_value(plist, "CFBundleExecutable")
+                .or_else(|| bundle_value(plist, "NSExecutable"))
+                .and_then(|value| value.downcast::<NSString>().ok())
+                .map(|value| value.to_string())
+                .filter(|name| !name.is_empty());
+            let name = match name.as_deref() {
+                Some(name) => OsStr::new(name.trim_start_matches('/')),
+                None => directory.file_stem()?,
+            };
+            layout
+                .executable_directories
+                .iter()
+                .find_map(|subdirectory| {
+                    let executable = directory.join(subdirectory).join(name);
+                    executable.exists().then_some(executable)
+                })
+        })
+        .flatten();
+        executable.is_some_and(|path| {
+            path.is_file()
+                && CString::new(path.as_os_str().as_bytes()).is_ok_and(|path| {
+                    // SAFETY: The C string stays valid throughout the access check.
+                    unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
+                })
+        })
     })
 }
 
-fn info_plist(bundle: &Path) -> PathBuf {
-    let contents = bundle.join("Contents");
-    let platform = contents.join("Info-macos.plist");
-    if platform.exists() {
-        platform
+struct BundleLayout {
+    info_directory: &'static str,
+    resources_directory: &'static str,
+    executable_directories: &'static [&'static str],
+}
+
+fn bundle_layout(bundle: &Path) -> BundleLayout {
+    if bundle.join("Contents").is_dir() {
+        BundleLayout {
+            info_directory: "Contents",
+            resources_directory: "Contents/Resources",
+            executable_directories: &["Contents/MacOS", "Contents", ""],
+        }
+    } else if bundle.join("Resources").is_dir() {
+        BundleLayout {
+            info_directory: "Resources",
+            resources_directory: "Resources",
+            executable_directories: &[""],
+        }
+    } else if bundle.join("Support Files").is_dir() {
+        BundleLayout {
+            info_directory: "Support Files",
+            resources_directory: "Support Files/Resources",
+            executable_directories: &[
+                "Support Files/Executables/MacOS",
+                "Support Files/Executables",
+                "",
+            ],
+        }
     } else {
-        contents.join("Info.plist")
+        BundleLayout {
+            info_directory: "",
+            resources_directory: "",
+            executable_directories: &[""],
+        }
+    }
+}
+
+impl BundleLayout {
+    fn info_plist(&self, bundle: &Path) -> PathBuf {
+        let directory = bundle.join(self.info_directory);
+        let platform = directory.join("Info-macos.plist");
+        if platform.exists() {
+            platform
+        } else {
+            directory.join("Info.plist")
+        }
     }
 }
 
@@ -283,12 +327,14 @@ fn append_file_stamp(revision: &mut String, path: &Path) {
     fn append(revision: &mut String, file: &fs::Metadata) {
         write!(
             revision,
-            "{}:{}:{}:{}:{}:{:?}",
+            "{}:{}:{}:{}:{}:{}:{}:{:?}",
             file.dev(),
             file.ino(),
             file.len(),
             file.mtime(),
             file.mtime_nsec(),
+            file.ctime(),
+            file.ctime_nsec(),
             file.created().ok()
         )
         .expect("writing to a String succeeds");
@@ -297,6 +343,7 @@ fn append_file_stamp(revision: &mut String, path: &Path) {
     if !revision.is_empty() {
         revision.push('|');
     }
+    write!(revision, "{:?}:", path).expect("writing to a String succeeds");
     let Ok(file) = path.symlink_metadata() else {
         revision.push_str("missing");
         return;
@@ -318,23 +365,19 @@ pub(crate) fn resource_probe(url: &NSURL, include_icon: bool) -> Option<Resource
     if !bundle.exists() {
         return None;
     }
-    let resources = bundle.join("Contents/Resources");
-    let mut localizations: Vec<_> = fs::read_dir(&resources)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension() == Some(OsStr::new("lproj")))
-        .collect();
-    localizations.sort_unstable();
+    let layout = bundle_layout(bundle);
+    let resources = bundle.join(layout.resources_directory);
     let mut revision = String::new();
     append_file_stamp(&mut revision, bundle);
-    append_file_stamp(&mut revision, &resources);
-    for path in localizations {
-        append_file_stamp(&mut revision, &path.join("InfoPlist.strings"));
+    if resources != bundle {
+        append_file_stamp(&mut revision, &resources);
+    }
+    let mut localized = [0; libc::PATH_MAX as usize];
+    if let Some(path) = localization_path(url, &mut localized) {
+        append_file_stamp(&mut revision, path);
     }
 
-    let plist = info_plist(bundle);
+    let plist = layout.info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
     let identifier = if include_icon {
         let [identifier, icon_file] = read(&plist, |plist| {
@@ -343,7 +386,7 @@ pub(crate) fn resource_probe(url: &NSURL, include_icon: bool) -> Option<Resource
         })
         .unwrap_or_default();
         // Do not cache a read under a replacement file's revision.
-        if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
+        if bundle_layout(bundle).info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
             return None;
         }
         append_file_stamp(&mut revision, &resources.join("Assets.car"));
@@ -368,11 +411,15 @@ pub(crate) fn resource_probe(url: &NSURL, include_icon: bool) -> Option<Resource
     })
 }
 
-fn string(plist: &NSDictionary, key: &str) -> Option<objc2::rc::Retained<NSString>> {
+fn bundle_value(plist: &NSDictionary, key: &str) -> Option<objc2::rc::Retained<AnyObject>> {
+    // Foundation applies macOS-specific dictionary keys before returning bundle metadata.
     plist
-        .objectForKey(&NSString::from_str(key))?
-        .downcast::<NSString>()
-        .ok()
+        .objectForKey(&NSString::from_str(&format!("{key}-macos")))
+        .or_else(|| plist.objectForKey(&NSString::from_str(key)))
+}
+
+fn string(plist: &NSDictionary, key: &str) -> Option<objc2::rc::Retained<NSString>> {
+    bundle_value(plist, key)?.downcast::<NSString>().ok()
 }
 
 fn read<T>(path: &Path, inspect: impl FnOnce(&NSDictionary) -> T) -> Option<T> {
@@ -550,6 +597,13 @@ mod tests {
         assert_names("Base Display Name");
         fixture.write_plist(info, base_entries);
         assert_names("  Localized Bundle Name  ");
+        let nonlocalized = fixture.write_plist(
+            "Localized.app/Contents/Resources/InfoPlist.strings",
+            "<key>CFBundleDisplayName</key><string>Nonlocalized Display Name</string>",
+        );
+        assert_names("Nonlocalized Display Name");
+        fs::remove_file(nonlocalized).unwrap();
+        assert_names("  Localized Bundle Name  ");
         fs::remove_file(strings).unwrap();
         assert_names("Base Bundle Name");
     }
@@ -683,47 +737,170 @@ mod tests {
     }
 
     #[test]
-    fn resource_probe_tracks_icon_assets_only_for_icon_lookups() {
+    fn opening_rechecks_replaced_package_type_identifier_and_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = Fixture::new();
+        const INFO: &str = "Current.app/Contents/Info.plist";
+        const TEMPORARY: &str = "Current.app/Contents/Replacement.plist";
+        let entries = |package: &str, identifier: &str, executable: &str| {
+            format!(
+                "<key>CFBundlePackageType</key><string>{package}</string>
+                 <key>CFBundleIdentifier</key><string>{identifier}</string>
+                 <key>CFBundleExecutable</key><string>{executable}</string>"
+            )
+        };
+        let plist = fixture.write_plist(INFO, &entries("APPL", "com.example.current", "Old"));
+        let executable = fixture.0.join("Current.app/Contents/MacOS/Old");
+        fs::create_dir(executable.parent().unwrap()).unwrap();
+        fs::write(&executable, b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let url = fixture.url("Current.app", true);
+        let expected = NSString::from_str("com.example.current");
+        let cached = NSBundle::bundleWithURL(&url).unwrap();
+        assert!(cached.executableURL().is_some());
+        assert!(can_open_url(&url, None));
+        assert!(can_open_url(&url, Some(&expected)));
+
+        let replace = |package, identifier, executable| {
+            let replacement =
+                fixture.write_plist(TEMPORARY, &entries(package, identifier, executable));
+            fs::rename(replacement, &plist).unwrap();
+        };
+        for (package, identifier, executable) in [
+            ("BNDL", "com.example.current", "Old"),
+            ("APPL", "com.example.current", "Missing"),
+        ] {
+            replace(package, identifier, executable);
+            assert!(!can_open_url(&url, None));
+            assert!(!can_open_url(&url, Some(&expected)));
+        }
+        replace("APPL", "com.example.other", "Old");
+        assert!(can_open_url(&url, None));
+        assert!(!can_open_url(&url, Some(&expected)));
+        replace("APPL", "com.example.current", "Old");
+        assert!(can_open_url(&url, Some(&expected)));
+        let platform = fixture.write_plist(
+            TEMPORARY,
+            &format!(
+                "{}<key>CFBundlePackageType-macos</key><string>APPL</string>
+                 <key>CFBundleIdentifier-macos</key><string>com.example.current</string>
+                 <key>CFBundleExecutable-macos</key><string>Old</string>",
+                entries("BNDL", "com.example.other", "Missing"),
+            ),
+        );
+        fs::rename(platform, &plist).unwrap();
+        assert!(can_open_url(&url, Some(&expected)));
+        fs::write(&plist, vec![b'x'; MAX_METADATA_BYTES as usize + 1]).unwrap();
+        assert!(!can_open_url(&url, None));
+        assert!(!can_open_url(&url, Some(&expected)));
+    }
+
+    #[test]
+    fn opening_preserves_flat_platform_and_bundle_derived_executables() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let fixture = Fixture::new();
+        let expected = NSString::from_str("com.example.layout");
+        for (bundle, plist, executable, key) in [
+            ("Flat.app", "Info.plist", "Run", Some("CFBundleExecutable")),
+            ("Legacy.app", "Info.plist", "Run", Some("NSExecutable")),
+            (
+                "Resources.app",
+                "Resources/Info.plist",
+                "Run",
+                Some("CFBundleExecutable"),
+            ),
+            (
+                "Support.app",
+                "Support Files/Info.plist",
+                "Support Files/Executables/MacOS/Run",
+                Some("CFBundleExecutable"),
+            ),
+            (
+                "Normal.app",
+                "Contents/Info.plist",
+                "Contents/Run",
+                Some("CFBundleExecutable"),
+            ),
+            (
+                "Platform.app",
+                "Contents/Info-macos.plist",
+                "Contents/MacOS/Run",
+                Some("CFBundleExecutable"),
+            ),
+            (
+                "Derived.app",
+                "Contents/Info.plist",
+                "Contents/MacOS/Derived",
+                None,
+            ),
+        ] {
+            let info = format!(
+                "<key>CFBundlePackageType</key><string>APPL</string>
+                 <key>CFBundleIdentifier</key><string>com.example.layout</string>{}",
+                key.map_or_else(String::new, |key| format!(
+                    "<key>{key}</key><string>Run</string>"
+                )),
+            );
+            fixture.write_plist(&format!("{bundle}/{plist}"), &info);
+            let path = fixture.0.join(bundle).join(executable);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"#!/bin/sh\n").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            let url = fixture.url(bundle, true);
+            assert!(can_open_url(&url, Some(&expected)), "{bundle}");
+            assert_eq!(
+                installed_name_at_url(&url, true)
+                    .unwrap()
+                    .identifier
+                    .as_deref(),
+                Some("com.example.layout"),
+            );
+            let relative = NSURL::fileURLWithPath_isDirectory_relativeToURL(
+                &NSString::from_str(bundle),
+                true,
+                Some(&fixture.url("", true)),
+            );
+            assert!(can_open_url(&relative, Some(&expected)), "{bundle}");
+        }
+        symlink("Derived.app", fixture.0.join("Alias.app")).unwrap();
+        assert!(can_open_url(
+            &fixture.url("Alias.app", true),
+            Some(&expected)
+        ));
+    }
+
+    #[test]
+    fn resource_probe_tracks_selected_names_and_icon_assets() {
         let fixture = Fixture::new();
         fixture.write_plist(
             "Icon.app/Contents/Info.plist",
-            r#"
-<key>CFBundleName</key><string></string>
-<key>CFBundleIdentifier</key><string> com.example.icon </string>
-<key>CFBundleIconFile</key><string>Icon</string>
-<key>CFBundleDisplayName</key><string>Display Name</string>"#,
+            "<key>CFBundleIdentifier</key><string>com.example.icon</string>
+             <key>CFBundleIconFile</key><string>Icon</string>",
         );
-        for language in ["ja", "en"] {
-            fixture.write_plist(
-                &format!("Icon.app/Contents/Resources/{language}.lproj/InfoPlist.strings"),
-                "",
-            );
-        }
-        let bundle = fixture.0.join("Icon.app");
-        let resources = bundle.join("Contents/Resources");
+        let localization = fixture.write_plist(
+            "Icon.app/Contents/Resources/InfoPlist.strings",
+            "<key>CFBundleDisplayName</key><string>Original</string>",
+        );
+        let icon_file = localization.with_file_name("Icon.icns");
+        fs::write(&icon_file, b"original").unwrap();
         let url = fixture.url("Icon.app", true);
         let icon = resource_probe(&url, true).unwrap();
         let name = resource_probe(&url, false).unwrap();
-        let shared_paths = [
-            bundle.clone(),
-            resources.clone(),
-            resources.join("en.lproj/InfoPlist.strings"),
-            resources.join("ja.lproj/InfoPlist.strings"),
-        ];
-        let icon_paths = [resources.join("Assets.car"), resources.join("Icon.icns")];
-        let plist = bundle.join("Contents/Info.plist");
-        let stamps = |extra: &[PathBuf]| {
-            shared_paths
-                .iter()
-                .chain(extra)
-                .chain([&plist])
-                .map(|path| file_stamp(path))
-                .collect::<Vec<_>>()
-                .join("|")
-        };
-        assert_eq!(icon.revision, stamps(&icon_paths));
-        assert_eq!(name.revision, stamps(&[]));
-        assert_eq!(icon.identifier.as_deref(), Some(" com.example.icon "));
+        assert_eq!(icon.identifier.as_deref(), Some("com.example.icon"));
         assert!(name.identifier.is_none());
+        fs::write(&icon_file, b"different icon").unwrap();
+        assert_ne!(resource_probe(&url, true).unwrap().revision, icon.revision);
+        assert_eq!(resource_probe(&url, false).unwrap().revision, name.revision);
+        fs::write(&localization, r#""CFBundleDisplayName" = "Revised Name";"#).unwrap();
+        assert_ne!(resource_probe(&url, false).unwrap().revision, name.revision);
+        assert_eq!(
+            installed_name_at_url(&url, false)
+                .unwrap()
+                .display_name
+                .as_deref(),
+            Some("Revised Name"),
+        );
     }
 }

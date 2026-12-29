@@ -3,9 +3,11 @@ name = "desktop-applications-macos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
+description = "Discover, observe, and control applications on macOS"
 
 [[test]]
 name = "running_changes"

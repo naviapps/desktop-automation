@@ -434,7 +434,7 @@ fn stale_registration_rejects_replaced_plists_and_recovers_after_reinstallation(
     );
     let url = directory_url(fixture.application().to_str().unwrap());
     let cache = ResourceCache::default();
-    let replace_on_load = Cell::new(true);
+    let replace_on_load = Cell::new(false);
     let running = Cell::new(None);
     let source = TestSource {
         running: &|_| running.get().map(str::to_owned),
@@ -455,6 +455,9 @@ fn stale_registration_rejects_replaced_plists_and_recovers_after_reinstallation(
         cache.display_name(&source, APP).as_deref(),
         Some("Platform")
     );
+    cache.invalidate(Some(APP));
+    replace_on_load.set(true);
+    assert_eq!(cache.display_name(&source, APP), None);
     assert_eq!(cache.display_name(&source, APP), None);
     assert!(cache.icon(&source, APP).is_none());
     running.set(Some("Running Original"));
@@ -480,6 +483,56 @@ fn stale_registration_rejects_replaced_plists_and_recovers_after_reinstallation(
         Some("Reinstalled")
     );
     assert!(cache.icon(&source, APP).is_some());
+}
+
+#[test]
+fn cached_names_refresh_after_in_place_nonlocalized_edits() {
+    let fixture = BundleFixture::new();
+    fixture.write_info("Info.plist", APP, "Base");
+    let resources = fixture.application().join("Contents/Resources");
+    fs::create_dir_all(&resources).unwrap();
+    let strings = resources.join("InfoPlist.strings");
+    fs::write(&strings, r#""CFBundleDisplayName" = "First";"#).unwrap();
+    let modified = strings.metadata().unwrap().modified().unwrap();
+    let url = directory_url(fixture.application().to_str().unwrap());
+    let cache = ResourceCache::default();
+    let source = TestSource {
+        registered: &|_| Some(url.clone()),
+        probe: &resource_probe,
+        load_info: &|url, identifier_only| {
+            installed_name_at_url(url, identifier_only).unwrap_or_default()
+        },
+        ..source()
+    };
+    assert_eq!(cache.display_name(&source, APP).as_deref(), Some("First"));
+    fs::write(&strings, r#""CFBundleDisplayName" = "Later";"#).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&strings)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(cache.display_name(&source, APP).as_deref(), Some("Later"));
+}
+
+#[test]
+fn revision_change_during_an_icon_load_discards_the_outdated_value() {
+    let cache = ResourceCache::default();
+    let revision = Cell::new("original");
+    let loads = Cell::new(0);
+    let source = TestSource {
+        probe: &|_, _| Some(probe(revision.get(), Some(APP))),
+        load_icon: &|_| {
+            loads.set(loads.get() + 1);
+            revision.set("replacement");
+            Some(NSImage::new())
+        },
+        ..source()
+    };
+    assert!(cache.icon(&source, APP).is_none());
+    let current = cache.icon(&source, APP).unwrap();
+    assert_icon(cache.icon(&source, APP), &current);
+    assert_eq!(loads.get(), 2);
 }
 
 struct BundleFixture(PathBuf);

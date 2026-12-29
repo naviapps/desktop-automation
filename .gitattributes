@@ -1,3 +1,2 @@
 * text=auto eol=lf
-Artifacts/** -text
-ThirdParty/** -text
+legal/registry-supplements/originals/** -text

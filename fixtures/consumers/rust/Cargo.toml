@@ -1,0 +1,3 @@
+[workspace]
+members = ["actions", "applications", "window-management"]
+resolver = "3"

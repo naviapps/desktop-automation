@@ -794,6 +794,8 @@ fn workspace_plans_normalize_once_and_preserve_non_whitespace_unicode() {
                 value: " \t\u{200b}Example\n ".into(),
             },
         ] {
+            let supported =
+                platform == Platform::Macos || !matches!(method, Method::RunShortcut { .. });
             let plan = Plan::from_steps(
                 vec![Step {
                     method,
@@ -801,6 +803,11 @@ fn workspace_plans_normalize_once_and_preserve_non_whitespace_unicode() {
                 }],
                 platform,
             );
+            if !supported {
+                assert!(plan.steps.is_empty());
+                assert!(!plan.metadata.is_executable);
+                continue;
+            }
             let value = match &plan.steps[0].method {
                 Method::OpenFolder { value } => {
                     assert_eq!(value, "Example\u{200b}");
@@ -816,6 +823,68 @@ fn workspace_plans_normalize_once_and_preserve_non_whitespace_unicode() {
                 !value.starts_with(char::is_whitespace) && !value.ends_with(char::is_whitespace)
             );
             assert_eq!(Plan::from_steps(plan.steps.clone(), platform), plan);
+        }
+    }
+}
+
+#[test]
+fn custom_plans_reject_foreign_native_methods_before_claiming_any_step() {
+    for (platform, methods) in [
+        (
+            Platform::Macos,
+            vec![
+                Method::LockSession {},
+                Method::ToggleDesktop {},
+                Method::WindowsPhysicalKey {
+                    usage: 4,
+                    modifiers: 0,
+                },
+            ],
+        ),
+        (
+            Platform::Windows,
+            vec![
+                Method::MacosEditingKey {
+                    letter: b'a',
+                    shift: false,
+                },
+                Method::AppleScript {
+                    source: "return 0".into(),
+                    launches_system_events: false,
+                    uses_accessibility: false,
+                },
+                Method::RunShortcut {
+                    value: "Test".into(),
+                },
+                Method::HideFrontmostApplication {},
+                Method::TerminateFrontmostApplication {},
+                Method::ScreenCapture { arguments: vec![] },
+                Method::WindowToggleFullScreen {},
+            ],
+        ),
+    ] {
+        for method in methods {
+            let plan = Plan::from_steps(
+                vec![
+                    Step {
+                        method: Method::OpenUrl {
+                            value: "https://example.com/".into(),
+                        },
+                        is_fallback: false,
+                    },
+                    Step {
+                        method,
+                        is_fallback: false,
+                    },
+                ],
+                platform,
+            );
+            assert!(plan.steps.is_empty());
+            assert!(!plan.metadata.is_executable);
+            let mut run = ActionExecution::new(plan);
+            assert!(run.next_step().unwrap().is_none());
+            assert!(matches!(run.report().unwrap().final_result(),
+                ActionResult::Failure { error } if error.spec().code == ErrorCode::UnsupportedAction));
         }
     }
 }

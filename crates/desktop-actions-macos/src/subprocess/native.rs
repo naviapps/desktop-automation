@@ -4,15 +4,17 @@ mod shortcuts;
 
 use super::{Capture, Outcome, Request, Status};
 use child::Child;
+use nix::{
+    errno::Errno,
+    sys::{
+        event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue},
+        signal::Signal,
+        wait::WaitStatus,
+    },
+};
 use std::{
     io::{self, PipeReader, Read},
-    mem::MaybeUninit,
-    os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::process::ExitStatusExt,
-    },
-    process::ExitStatus,
-    ptr,
+    os::fd::AsRawFd,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -21,28 +23,27 @@ const GRACE: Duration = Duration::from_millis(100);
 const CANCEL_EVENT: usize = 1;
 
 impl Outcome {
-    fn completed(exit: ExitStatus, capture: Capture, bytes: Vec<u8>) -> Self {
-        let mut result = if let Some(code) = exit.code() {
-            Self {
+    fn completed(exit: WaitStatus, capture: Capture, bytes: Vec<u8>) -> Self {
+        let mut result = match exit {
+            WaitStatus::Exited(_, code) => Self {
                 termination_status: Some(code),
                 ..Status::Exited.into()
-            }
-        } else if let Some(signal) = exit.signal() {
-            Self {
-                termination_status: Some(signal),
+            },
+            WaitStatus::Signaled(_, signal, _) => Self {
+                termination_status: Some(signal as i32),
                 ..Status::Signaled.into()
-            }
-        } else {
-            return Status::ExecutionFailed.into();
+            },
+            _ => return Status::ExecutionFailed.into(),
         };
+        let success = matches!(exit, WaitStatus::Exited(_, 0));
         match capture {
-            Capture::Shortcuts if exit.success() => {
+            Capture::Shortcuts if success => {
                 let Some(names) = shortcuts::names(&bytes) else {
                     return Status::InvalidOutput.into();
                 };
                 result.shortcut_names = Some(names);
             }
-            Capture::AppleScriptError if !exit.success() => {
+            Capture::AppleScriptError if !success => {
                 result.error_number = apple_script_number(&bytes);
             }
             Capture::Shortcuts | Capture::AppleScriptError | Capture::None => {}
@@ -77,9 +78,9 @@ impl Control {
         let queue = Queue::new()?;
         queue.change(
             CANCEL_EVENT,
-            libc::EVFILT_USER,
-            libc::EV_ADD | libc::EV_CLEAR,
-            0,
+            EventFilter::EVFILT_USER,
+            EvFlags::EV_ADD | EvFlags::EV_CLEAR,
+            FilterFlag::empty(),
         )?;
         Ok(Self {
             queue,
@@ -91,9 +92,12 @@ impl Control {
     /// Cancels the pending or running child without waiting for its exit.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
-        let _ = self
-            .queue
-            .change(CANCEL_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
+        let _ = self.queue.change(
+            CANCEL_EVENT,
+            EventFilter::EVFILT_USER,
+            EvFlags::empty(),
+            FilterFlag::NOTE_TRIGGER,
+        );
     }
 
     /// Runs on a blocking worker and reaps the child before returning.
@@ -159,16 +163,16 @@ impl Control {
         if let Some(file) = &pipe {
             self.queue.change(
                 file.as_raw_fd() as usize,
-                libc::EVFILT_READ,
-                libc::EV_ADD,
-                0,
+                EventFilter::EVFILT_READ,
+                EvFlags::EV_ADD,
+                FilterFlag::empty(),
             )?;
         }
         let observe_exit = self.queue.change(
-            child.id() as usize,
-            libc::EVFILT_PROC,
-            libc::EV_ADD | libc::EV_ONESHOT,
-            libc::NOTE_EXIT,
+            child.id().as_raw() as usize,
+            EventFilter::EVFILT_PROC,
+            EvFlags::EV_ADD | EvFlags::EV_ONESHOT,
+            FilterFlag::NOTE_EXIT,
         );
         let mut exit_status = child.try_wait()?;
         if exit_status.is_none() {
@@ -211,7 +215,7 @@ impl Control {
         }
     }
     fn allow_graceful_shutdown(&self, child: &mut Child) {
-        if !matches!(child.try_wait(), Ok(None)) || child.signal(libc::SIGTERM).is_err() {
+        if !matches!(child.try_wait(), Ok(None)) || child.signal(Signal::SIGTERM).is_err() {
             return;
         }
         let deadline = Instant::now() + GRACE;
@@ -228,36 +232,26 @@ impl Control {
     }
 }
 
-struct Queue(OwnedFd);
+struct Queue(Kqueue);
 
 impl Queue {
     fn new() -> io::Result<Self> {
-        // SAFETY: kqueue yields a new close-on-exec descriptor on Darwin.
-        let descriptor = cvt(unsafe { libc::kqueue() })?;
-        Ok(Self(unsafe { OwnedFd::from_raw_fd(descriptor) }))
+        // kqueue yields a new close-on-exec descriptor on Darwin.
+        Ok(Self(Kqueue::new()?))
     }
 
-    fn change(&self, ident: usize, filter: i16, flags: u16, filter_flags: u32) -> io::Result<()> {
-        // SAFETY: Zero is a valid value for all fields of the native event record.
-        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
-        event.ident = ident;
-        event.filter = filter;
-        event.flags = flags;
-        event.fflags = filter_flags;
+    fn change(
+        &self,
+        ident: usize,
+        filter: EventFilter,
+        flags: EvFlags,
+        filter_flags: FilterFlag,
+    ) -> io::Result<()> {
+        let event = KEvent::new(ident, filter, flags, filter_flags, 0, 0);
         loop {
-            // SAFETY: The queue and change are live. No event buffer is requested.
-            match cvt(unsafe {
-                libc::kevent(
-                    self.0.as_raw_fd(),
-                    &event,
-                    1,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null(),
-                )
-            }) {
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                result => return result.map(|_| ()),
+            match self.0.kevent(&[event], &mut [], None) {
+                Err(Errno::EINTR) => continue,
+                result => return result.map(|_| ()).map_err(Into::into),
             }
         }
     }
@@ -272,45 +266,39 @@ impl Queue {
                     tv_nsec: remaining.subsec_nanos().into(),
                 }
             });
-            let mut event = MaybeUninit::<libc::kevent>::uninit();
-            // SAFETY: The queue is live and the optional timeout and event buffer
-            // remain valid while the kernel waits. No changes are submitted.
-            match cvt(unsafe {
-                libc::kevent(
-                    self.0.as_raw_fd(),
-                    ptr::null(),
-                    0,
-                    event.as_mut_ptr(),
-                    1,
-                    timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
-                )
-            }) {
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+            let mut event = KEvent::new(
+                0,
+                EventFilter::EVFILT_READ,
+                EvFlags::empty(),
+                FilterFlag::empty(),
+                0,
+                0,
+            );
+            match self
+                .0
+                .kevent(&[], std::slice::from_mut(&mut event), timeout)
+            {
+                Err(Errno::EINTR) => continue,
+                Err(error) => return Err(error.into()),
                 Ok(0) => return Ok(false),
                 Ok(_) => {
-                    let event = unsafe { event.assume_init() };
-                    if event.flags & libc::EV_ERROR != 0 {
-                        return Err(io::Error::from_raw_os_error(event.data as i32));
+                    if event.flags().contains(EvFlags::EV_ERROR) {
+                        return Err(io::Error::from_raw_os_error(event.data() as i32));
                     }
-                    return Ok(event.filter == libc::EVFILT_PROC);
+                    return Ok(matches!(event.filter(), Ok(EventFilter::EVFILT_PROC)));
                 }
             }
         }
     }
 }
 
-fn cvt(value: i32) -> io::Result<i32> {
-    if value == -1 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Capture, Child, Control, Request, Status, apple_script_number};
+    use nix::{
+        fcntl::{FcntlArg, FdFlag, fcntl},
+        sys::signal::{SigSet, SigmaskHow, Signal},
+    };
     use std::{
         fs::File,
         io,
@@ -364,12 +352,34 @@ mod tests {
     }
 
     #[test]
+    fn a_child_reports_its_terminating_signal_despite_the_calling_threads_mask() {
+        let result = thread::spawn(|| {
+            let control = Control::new().unwrap();
+            let mut blocked = SigSet::empty();
+            blocked.add(Signal::SIGTERM);
+            let original = blocked.thread_swap_mask(SigmaskHow::SIG_BLOCK).unwrap();
+            let result = control.run(Request {
+                executable: "/bin/sh".into(),
+                arguments: ["-c", "kill -TERM $$; exit 42"].map(str::to_owned).into(),
+                capture: Capture::None,
+                maximum_output_bytes: 0,
+                timeout_nanoseconds: Some(3_000_000_000),
+            });
+            original.thread_set_mask().unwrap();
+            result.unwrap()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(result.status, Status::Signaled);
+        assert_eq!(result.termination_status, Some(libc::SIGTERM));
+    }
+
+    #[test]
     fn rapid_exits_without_a_capture_or_deadline_are_reaped() {
         for _ in 0..32 {
             let control = Control::new().unwrap();
-            // SAFETY: The control owns its live descriptor throughout the call.
-            let flags = unsafe { libc::fcntl(control.queue.0.as_raw_fd(), libc::F_GETFD) };
-            assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+            let flags = fcntl(&control.queue.0, FcntlArg::F_GETFD).unwrap();
+            assert!(FdFlag::from_bits_retain(flags).contains(FdFlag::FD_CLOEXEC));
             let result = thread::scope(|scope| {
                 let (completed, finished) = mpsc::channel();
                 let cancellation = &control;

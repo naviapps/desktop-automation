@@ -240,7 +240,11 @@ impl ResourceCache {
                 revision: &probe.revision,
                 variant: &variant,
             },
-            load,
+            || {
+                let value = load()?;
+                let current = source.probe(&url, include_icon)?;
+                (current.revision == probe.revision).then_some(value)
+            },
         )
     }
 

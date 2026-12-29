@@ -12,38 +12,60 @@ mise exec -- cargo fetch --locked
 mise run check
 ```
 
-`mise run check` runs Rust formatting, Clippy, tests, unused dependency checks
-and GitHub Actions workflow lint. The [source workflow](../.github/workflows/check.yml)
-checks Markdown and runs Rust checks on macOS 26, macOS 27 and Windows x64.
+`mise run check` runs Rust and document/config formatting checks, Clippy, tests,
+unused dependency checks and GitHub Actions workflow lint.
+
+The [SDK checks workflow](../.github/workflows/check.yml) runs `check-quality` on
+Ubuntu, `check-source` on macOS 26 and 27, and x64 Rust workspace tests on Windows.
+Push and pull request checks also verify Markdown links. A manual workflow run
+includes the quality job when selecting all platforms.
 
 For a smaller local pass, use `mise run check-source` for Rust or
-`mise run check-quality` for dependencies and workflows.
+`mise run check-quality` for document/config formatting, dependencies and workflows.
+Use `mise run format` to format Rust sources, documents and configuration.
 Use `mise run clean` to remove Cargo artifacts from `target`.
-[SDK Tooling configuration](../sdk-tooling.toml) pins the CLI and declares the
-verification plans. Use `mise tasks ls` to list the tasks and
-`mise run sdk-tooling -- --help` for the [SDK Tooling CLI](https://github.com/naviapps/rust-sdk-tooling).
+Use `mise tasks ls` to list the tasks.
 
-## Installed Rust consumers
+## Independent Rust consumers
 
-Run from a clean, committed checkout. Each consumer uses an independent Git
-mirror of the selected commit and its own Cargo lockfile. A fresh Cargo cache
-can fetch the public registry dependencies.
+`mise run check-consumers` runs each independent Cargo consumer in portable,
+macOS and Windows feature modes. The consumer workspace uses local SDK
+dependencies and its own Cargo lockfile. Fetch that workspace's registry
+dependencies before an offline run. `mise run check-distribution` also verifies
+the macOS registry notice supplements.
 
 ```sh
-mise run rust-consumer -- --plan actions
-mise run rust-consumer -- --plan applications
-mise run rust-consumer -- --plan window-management
+mise exec -- cargo fetch --locked --manifest-path fixtures/consumers/rust/Cargo.toml
+mise run check-consumers
 ```
 
-For a shallow checkout, pass a complete repository or bundle as
-`--git-source <path>`. Pass `--evidence <path>` with an unused path outside the
-checkout to retain results.
+Run one consumer directly with Cargo, for example:
 
-| Plan                | Consumer                                                                      | Coverage                                                                    |
-| ------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Portable plans and saved actions, typed native outcomes, macOS hotkey linkage |
+```sh
+mise exec -- cargo run --locked --offline \
+  --manifest-path fixtures/consumers/rust/Cargo.toml \
+  --package desktop-actions-consumer --features macos
+```
+
+The consumer graph check uses Cargo's normal dependency edges to verify
+portable and platform-specific boundaries. Before registry publication, the
+Git consumer check verifies a reviewed, accessible committed revision from
+independent Cargo projects. The check reads each client's manifest and sources
+from that commit, replaces local SDK paths with Git pins, and generates a fresh
+lockfile for each project.
+
+```sh
+sh scripts/check-git-consumers.sh FULL_COMMIT_SHA
+```
+
+Use the native platform to verify native API linkage and the owned acceptance
+gate below to exercise effects.
+
+| Plan                | Consumer                                                                      | Coverage                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `actions`           | [Desktop Actions](../fixtures/consumers/rust/actions/src/main.rs)             | Portable plans and saved actions, typed native outcomes, macOS hotkey linkage                 |
 | `applications`      | [Desktop Applications](../fixtures/consumers/rust/applications/src/main.rs)   | Shared-only identity, stale targets and resource cache, plus native queries and picker labels |
-| `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Shared-only geometry and display selection, plus native adapter queries     |
+| `window-management` | [Window Management](../fixtures/consumers/rust/window-management/src/main.rs) | Shared-only geometry and display selection, plus native adapter queries                       |
 
 The macOS `actions` consumer links hotkey registration and cleanup and looks
 up a key's display text. Exercise live registration and event delivery in an
@@ -57,72 +79,81 @@ covers lifecycle, resources and cancellation of AppKit opening requests.
 
 The [Window Management fixture](../crates/window-management-macos/examples/owned_window_list.rs)
 checks window ordering, transparent overlap and fresh reads after closure.
-Set `VM_JOB_RUNNER_OWNED_VM=1` in the owned profile and use the source commit and
-fingerprint supplied by VM Job Runner.
+The owned guest profile supplies an explicit opt-in, captured source commit,
+source fingerprint and optional absolute artifact directory. For example, in
+an owned [Kiseki VM Runner source snapshot](https://github.com/naviapps/kiseki-vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
+map the verified runner metadata to the fixture inputs:
 
 ```sh
-WINDOW_MANAGEMENT_RUN_OWNED_CG_TESTS=1 mise exec -- cargo run --locked \
-  -p window-management-macos --example owned_window_list
+DESKTOP_AUTOMATION_OWNED_GUEST=1 \
+DESKTOP_AUTOMATION_SOURCE_COMMIT="$VM_JOB_RUNNER_SOURCE_COMMIT" \
+DESKTOP_AUTOMATION_SOURCE_FINGERPRINT="$VM_JOB_RUNNER_SOURCE_FINGERPRINT" \
+DESKTOP_AUTOMATION_ARTIFACTS_DIR="$VM_JOB_RUNNER_ARTIFACTS_DIR" \
+mise exec -- cargo run --locked -p window-management-macos --example owned_window_list
 ```
 
 The [Desktop Actions readiness probe](../crates/desktop-actions-macos/examples/system_events_readiness_acceptance.rs)
-requires a naturally cold graphical session. Use a
-[VM Job Runner source snapshot](https://github.com/naviapps/vm-job-runner/blob/main/docs/LOCAL-VERIFICATION.md)
-and pass the lease as `NAVI_DESKTOP_ACTIONS_OWNED_SYSTEM_EVENTS`.
+requires a naturally cold graphical session in an owned non-root virtual Mac.
+Supply the lease identifier from the owner, the private lease marker and
+source selection file in that lease workspace. The private temporary workspace
+directory name ends with the lease identifier. For the Kiseki VM Runner layout,
+the marker is beside the captured source directory. Pass the owner-provided
+lease to the guest command as its own input (`$lease` in this example).
 
 ```sh
 mise exec -- cargo build --locked -p desktop-actions-macos --example system_events_readiness_acceptance
-target/debug/examples/system_events_readiness_acceptance
+target/debug/examples/system_events_readiness_acceptance \
+  --owned-lease "$lease" \
+  --lease-marker "$(dirname "$(dirname "$VM_JOB_RUNNER_SOURCE_FILES")")/lease.json" \
+  --source-selection "$VM_JOB_RUNNER_SOURCE_FILES"
 ```
 
-Require `DESKTOP_ACTIONS_NATIVE_SYSTEM_EVENTS_COLD_START_CHECKED` for cold-start
-evidence. The probe skips when System Events is already running or the session
-has no foreground application.
+Retain the source snapshot and guest verification receipt alongside the probe
+output. Require `DESKTOP_ACTIONS_NATIVE_SYSTEM_EVENTS_COLD_START_CHECKED` for
+cold-start evidence. The probe skips when System Events is already running
+or the session has no foreground application.
 
 ## Windows acceptance
 
-Review and trust `mise.toml`. Install the pinned host Rust toolchain, MSVC and
-the `x86_64-pc-windows-msvc` Rust target and libraries. See the
-[Windows on Arm setup](https://github.com/naviapps/rust-sdk-tooling#windows-on-arm)
-for Arm64 hosts using x64 emulation. Use a clean Git checkout of the selected
-commit inside the owned worker for the complete gate.
+Use native 64-bit PowerShell, the pinned native Rust toolchain and Visual Studio
+developer tools for the x64 target (`VsDevCmd.bat -host_arch=x64 -arch=x64`,
+or `-host_arch=arm64 -arch=x64` on ARM64). Run from a clean committed checkout.
 
 ```powershell
-mise run --skip-tools windows-acceptance -- --plan actions
-mise run --skip-tools rust-consumer -- --plan actions --windows-architecture x64
-mise run --skip-tools windows-acceptance -- --plan applications
-mise run --skip-tools windows-acceptance -- --plan window-management
+pwsh -NoProfile -File scripts/check-windows.ps1
 ```
 
-The `applications` plan launches an owned Win32 process for lifecycle checks.
-When VM Job Runner provides a source commit and fingerprint, its
-`--workspace-only` option runs the workspace checks and lifecycle fixture
-separately from the installed consumer.
+The gate checks root workspace tests and Clippy, builds native x64 fixtures in a
+fresh isolated target directory, runs the independent consumers and verifies
+the owned application lifecycle. It records source input hashes and executable
+identities in a per-attempt evidence directory. Add `-Distribution` for package
+checks. Use `-Plan actions`, `-Plan applications` or `-Plan window-management`
+for a focused acceptance run.
 
-The `actions` and `window-management` plans build their fixtures by default.
-In an owned, isolated graphical worker, add `--desktop` to exercise native effects.
+Run live input and window effects only on an owned, isolated graphical desktop.
 
 ```powershell
-mise run --skip-tools windows-acceptance -- --plan actions --desktop
-mise run --skip-tools windows-acceptance -- --plan window-management --desktop
+pwsh -NoProfile -File scripts/check-windows.ps1 -OwnedDesktop -Plan actions
+pwsh -NoProfile -File scripts/check-windows.ps1 -OwnedDesktop -Plan window-management
 ```
 
-The [actions controller](../fixtures/acceptance/actions/windows/host/src/controller.rs)
-exercises input, shell and capture behavior with controlled targets.
-The [window controller](../fixtures/acceptance/window-management/windows/controller/main.rs)
-exercises window geometry, state, point selection and close requests.
-The separate `rust-consumer` command runs the installed Desktop Actions client.
-The `applications` and `window-management` plans include their installed Git
-consumers.
+For a captured source without Git metadata, pass the owner-verified commit and
+fingerprint, plus an absolute artifact directory. Kiseki VM Runner metadata can be
+mapped at invocation:
 
-SDK Tooling writes receipts under `RUNNER_TEMP/sdk-acceptance` when
-`RUNNER_TEMP` is supplied, otherwise under `VM_JOB_RUNNER_ARTIFACTS_DIR` when set,
-or `.native-build`. The actions receipt records the capture dependency pin
-under `gitSources` and includes the live report under `desktopFixture` for an
-owned desktop run. For owned VM capture validation, use
-`VM_JOB_RUNNER_OWNED_VM=1` with a private artifact directory and require the
-`window and desktop capture preserved the owned target's opaque RGBA color bands`
-step in the desktop report.
+```powershell
+pwsh -NoProfile -File scripts/check-windows.ps1 -OwnedDesktop `
+  -SourceCommit $env:VM_JOB_RUNNER_SOURCE_COMMIT `
+  -SourceFingerprint $env:VM_JOB_RUNNER_SOURCE_FINGERPRINT `
+  -ArtifactsDirectory $env:VM_JOB_RUNNER_ARTIFACTS_DIR
+```
+
+The supplied capture identity is recorded separately from the selected source
+inputs hashed before and after the run. The actions fixture's private Cargo
+workspace and Git-pinned capture dependency are separate from the SDK package
+graph. Add `-CaptureDesktop` only when the isolated desktop owner approves
+screen capture and has supplied a private artifact directory. The gate verifies
+the fixture's capture result in that mode.
 
 ## Window selection benchmark
 
@@ -136,17 +167,40 @@ mise exec -- cargo run -p window-management --example selection_benchmark --rele
 
 ## Distribution validation
 
-Run `mise run check-distribution` on macOS from a clean, committed checkout to
-verify installed clients and macOS registry notices. Once the selected commit
-is on GitHub's `main`, maintainers can dispatch the hosted macOS and Windows
-plans.
+`mise run check-package` builds all nine Cargo package archives and verifies
+that their published manifests and sources compile. `mise run check-distribution`
+runs the independent Cargo consumer workspace and verifies registry notices.
+`mise run check-notices` pins
+[Cargo License Notices](https://crates.io/crates/cargo-license-notices)
+in [mise.toml](../mise.toml). It supplies the SDK-owned
+[registry supplement catalog](../legal/registry-supplements/catalog.json) and
+original license texts to the notice checker with
+`--supplements legal/registry-supplements`. Every catalog entry must match a
+package identity and archive checksum in `Cargo.lock`. When changing dependencies,
+review the affected entries and preserve the original license bytes and provenance.
+
+Before the first registry release, run `mise run check-package` on macOS and
+Windows x64, `mise run check-distribution` on macOS, and
+`mise run check-consumers` on Windows, plus the source checks and relevant
+native acceptance checks. All nine packages share the workspace version. Cargo resolves
+inter-package dependencies from the declared versions in release archives.
+The packages can be published in dependency order with `cargo publish --workspace --locked
+--exclude desktop-applications-macos-acceptance --exclude desktop-applications-windows-acceptance`
+from the release checkout, after the registry names and release authorization
+are confirmed. Portable crates precede the platform adapters; Desktop Actions
+adapters also depend on the corresponding Desktop Applications and Window
+Management crates. Switch downstream Git pins to registry versions once the
+required versions are available.
+
+The [distribution workflow](../.github/workflows/check-distribution.yml) runs
+package archive verification and the independent Cargo consumers on macOS 27
+and Windows x64. It verifies macOS registry notices and builds the Windows
+acceptance fixtures. Once the selected commit is on GitHub's `main`, dispatch
+it in this SDK repository.
 
 ```sh
-gh workflow run check-sdk-distribution.yml -R naviapps/rust-sdk-tooling \
-  -f sdk=desktop-automation -f "revision=$(git rev-parse HEAD)"
+gh workflow run check-distribution.yml -R naviapps/desktop-automation --ref main
 ```
 
-The hosted Windows plan checks all three installed clients, retains acceptance
-receipts, runs application and window-management fixtures and builds the
-Desktop Actions fixture. Desktop Actions desktop effects use the separate
-[owned Windows run](#windows-acceptance).
+Run the [owned Windows acceptance](#windows-acceptance) separately for
+isolated native effects, committed Git consumer checks and receipts.

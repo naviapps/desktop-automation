@@ -215,6 +215,9 @@ fn placement_requests_round_trip_canonical_tagged_payloads() {
 #[test]
 fn placement_request_storage_rejects_invalid_fields() {
     for invalid in [
+        r#"[{"kind":"fill"}]"#,
+        r#"{"placement":["fill"]}"#,
+        r#"{"placement":{"kind":"fill"},"screen":["main"]}"#,
         // The request has one required field and three non-null optional fields.
         r#"{"screen":{"kind":"containing-window"},"area":"visible","inset":0}"#,
         r#"{"placement":null}"#,
@@ -307,6 +310,7 @@ fn movement_request_storage_uses_canonical_directions_and_relative_position() {
 fn movement_request_storage_rejects_invalid_fields_and_bytes() {
     for invalid in [
         br#"{"preservesRelativePosition":true}"#.as_slice(),
+        br#"["next",false]"#,
         br#"{"direction":null}"#,
         br#"{"direction":0}"#,
         br#"{"direction":"NEXT"}"#,

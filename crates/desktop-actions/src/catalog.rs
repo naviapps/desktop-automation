@@ -72,12 +72,15 @@ pub enum InputForm {
     WindowMove,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InputDescriptor {
-    pub shape: InputShape,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parameter: Option<InputParameter>,
+crate::serde_object::object_serde! {
+    "InputDescriptor";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub struct InputDescriptor {
+        pub shape: InputShape,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub parameter: Option<InputParameter>,
+    }
 }
 
 impl InputDescriptor {
@@ -121,12 +124,15 @@ impl InputDescriptor {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InputParameter {
-    pub name: String,
-    pub description: String,
-    pub example_input: ActionInput,
+crate::serde_object::object_serde! {
+    "InputParameter";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub struct InputParameter {
+        pub name: String,
+        pub description: String,
+        pub example_input: ActionInput,
+    }
 }
 impl InputParameter {
     /// Decode parameter metadata, including the normalized representative input.
@@ -169,26 +175,32 @@ pub enum RetryBehavior {
     ContextDependent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Capabilities {
-    pub requires_frontmost_application: bool,
-    pub requires_focused_window: bool,
-    pub requires_interactive_selection: bool,
-    pub is_destructive: bool,
-    pub retry_behavior: RetryBehavior,
+crate::serde_object::object_serde! {
+    "Capabilities";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    pub struct Capabilities {
+        pub requires_frontmost_application: bool,
+        pub requires_focused_window: bool,
+        pub requires_interactive_selection: bool,
+        pub is_destructive: bool,
+        pub retry_behavior: RetryBehavior,
+    }
 }
 
-/// Shared catalog metadata. OS availability is determined separately by runtime planning.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ActionDescriptor {
-    pub name: ActionKind,
-    pub identifier: String,
-    pub category: String,
-    pub input_descriptor: InputDescriptor,
-    pub input_form: InputForm,
-    pub capabilities: Capabilities,
+crate::serde_object::object_serde! {
+    "ActionDescriptor";
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// Shared catalog metadata. OS availability is determined separately by runtime planning.
+    #[derive(Debug, Clone, PartialEq, Serialize)]
+    pub struct ActionDescriptor {
+        pub name: ActionKind,
+        pub identifier: String,
+        pub category: String,
+        pub input_descriptor: InputDescriptor,
+        pub input_form: InputForm,
+        pub capabilities: Capabilities,
+    }
 }
 
 /// Single maintained source for identifiers, input forms, examples and conservative policy hints.

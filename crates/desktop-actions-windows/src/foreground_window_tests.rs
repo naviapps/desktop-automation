@@ -119,7 +119,7 @@ fn queued_target_rejects_replaced_handle_process_and_thread_before_an_effect() {
                 window,
             },
             || changed,
-            |_| Ok(application.clone()),
+            |_| panic!("Mismatched foreground must not query process metadata"),
         );
         assert_eq!(result, Err(target_changed()));
     }
@@ -166,11 +166,46 @@ fn target_guard_preserves_cancellation_over_lookup_and_identity_failures() {
             application: &application,
             window: identity(),
         },
-        || Err(windowing::Error::Unavailable),
+        || {
+            cancelled.store(true, Ordering::Release);
+            Err(windowing::Error::Unavailable)
+        },
+        |_| panic!("Cancelled foreground must not query process metadata"),
+    );
+    assert_eq!(result, Err(cancelled_failure()));
+}
+
+#[test]
+fn target_guard_preserves_cancellation_over_process_lookup_error() {
+    let application = application();
+    let cancelled = AtomicBool::new(false);
+    let result = check_target_with(
+        &cancelled,
+        Target {
+            application: &application,
+            window: identity(),
+        },
+        || Ok(identity()),
         |_| {
             cancelled.store(true, Ordering::Release);
             Err(applications::Error::Native(5))
         },
     );
     assert_eq!(result, Err(cancelled_failure()));
+}
+
+#[test]
+fn folder_lookup_distinguishes_access_denied_from_a_missing_path() {
+    assert_eq!(
+        folder_metadata_failure(std::io::Error::from_raw_os_error(
+            ERROR_ACCESS_DENIED as i32
+        )),
+        native_failure("Cannot inspect folder", ERROR_ACCESS_DENIED)
+    );
+    assert_eq!(
+        folder_metadata_failure(std::io::Error::from_raw_os_error(
+            ERROR_PATH_NOT_FOUND as i32
+        )),
+        failure(ErrorCode::NotFound, "Folder does not exist", None)
+    );
 }
