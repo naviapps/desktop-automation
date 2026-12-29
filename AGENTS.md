@@ -13,7 +13,7 @@ Read the [README](README.md) and the relevant SDK guide before changing a
 public contract. Use English for maintained documentation, comments and commits.
 Keep public CI independent of private dependency credentials.
 
-Run `mise run check` and the relevant [installed consumer plan](docs/DEVELOPMENT.md#installed-rust-consumers).
+Run `mise run check` and the relevant [installed consumer plan](docs/DEVELOPMENT.md#independent-rust-consumers).
 Exercise native effects only in owned, isolated fixtures. Keep user data and
 existing VM, security and sharing settings intact. Report native execution
 separately from builds and tests.
