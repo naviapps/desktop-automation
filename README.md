@@ -12,55 +12,37 @@ and policy, plus platform adapters for native queries and effects.
 
 ## Installation
 
-Use Rust 1.99.1 or later and a linker for your target. Add the libraries as Cargo
-Git dependencies. Use the same full
-[published Git revision](https://github.com/naviapps/desktop-automation/commits/main/)
-for every Desktop Automation crate in your application so shared types come
-from the same Cargo source. Read the SDK guides at the revision you pin.
+Use Rust 1.99.1 or later and a linker for your target. On Windows, install the
+[MSVC build tools and Windows SDK](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
+The macOS adapters require the Xcode command-line tools.
 
-To try any SDK independently, create a directory outside the
-SDK checkout and any existing Cargo workspace.
+### Try a portable example
 
-```sh
-mkdir automation-example
-cd automation-example
-```
+1. Choose a guide above. The first example in each guide runs without desktop
+   permissions. For example, [plan a URL action](docs/actions/README.md#discover-and-plan-actions)
+   for both platforms without opening a browser.
+2. Use an existing Cargo project or create one outside any Cargo workspace.
 
-With rustup, save a `rust-toolchain.toml` with the Rust release [pinned by the
-SDK revision](rust-toolchain.toml) before initializing the project.
+   ```sh
+   cargo new --edition 2024 automation-example
+   cd automation-example
+   ```
 
-```toml
-[toolchain]
-channel = "1.100.1"
-profile = "minimal"
-```
+3. Add the guide's shared crate under `[dependencies]` in `Cargo.toml`. Replace
+   `<FULL_PUBLISHED_COMMIT_SHA>` with a [published commit](https://github.com/naviapps/desktop-automation/commits/main/).
+   Use the same SHA for all Desktop Automation crates so Cargo shares their types.
+4. Save the example as `src/main.rs` in the sample project and run `cargo run`.
 
-Put rustup's Cargo bin directory first on `PATH` for the current shell.
-On macOS or Linux, run the following commands.
+For native operations, add the target-specific adapter from the same guide.
+Read the guide at your pinned revision. Run `cargo doc -p PACKAGE --open` with
+the crate name to browse its API.
 
-```sh
-export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-cargo init --edition 2024
-```
+### Match the SDK toolchain
 
-On Windows, use the Rust MSVC toolchain and install its
-[C++ build tools and Windows SDK prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
-In PowerShell, run these commands from the example directory.
-
-```powershell
-$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-$env:Path = "$(Join-Path $cargoHome 'bin');$env:Path"
-cargo init --edition 2024
-```
-
-Follow the installation section of the SDK guide above to add its shared
-dependency and run its portable example. Replace `<FULL_PUBLISHED_COMMIT_SHA>`
-with your chosen revision. When you need native operations, add the adapter
-under the target section shown in the guide. The macOS adapters use the Xcode
-command-line tools. The Windows guides use a Windows 11 desktop.
-
-Run `cargo doc -p PACKAGE --open` with the package name to browse its API
-documentation.
+To reproduce the SDK's build environment with rustup, copy the pinned
+[rust-toolchain.toml](rust-toolchain.toml) into the example directory and run
+`rustup show active-toolchain` there. Check `cargo --version` if another tool
+manager also supplies Cargo.
 
 ## Contributing
 

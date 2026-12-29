@@ -3,6 +3,13 @@ use serde::{
     de::{Deserializer, Visitor},
 };
 
+/// Paired with serde(default), only an absent field yields None. Decode explicit null as T.
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
 pub(crate) fn from_slice<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> serde_json::Result<T> {
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
     let value = T::deserialize(Object(&mut deserializer))?;

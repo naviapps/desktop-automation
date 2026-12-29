@@ -1,3 +1,4 @@
+use crate::serde_object::present;
 use crate::{ActionRequest, Method, Permission, PermissionHint, Plan, Platform, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::collections::BTreeSet;
@@ -5,9 +6,6 @@ use std::collections::BTreeSet;
 const APPLE_EVENT_NOT_PERMITTED: i64 = -1743;
 const APPLE_SCRIPT_ERROR_NUMBER: &str = "AppleScript error number";
 
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {

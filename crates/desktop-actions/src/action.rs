@@ -1,3 +1,4 @@
+use crate::serde_object::present;
 use crate::{ActionKind, InputShape};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::value::RawValue;
@@ -105,16 +106,14 @@ impl ActionRequest {
                 message: format!("Unknown action identifier: {}", raw.kind),
             })?;
         let input = match (descriptor.input_descriptor.shape, raw.input) {
-            (InputShape::None, InputField::Missing) => None,
-            (InputShape::String, InputField::Present(value)) => Some(ActionInput::String(
+            (InputShape::None, None) => None,
+            (InputShape::String, Some(value)) => Some(ActionInput::String(
                 serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
             )),
-            (InputShape::WindowPlacement, InputField::Present(value)) => {
-                Some(ActionInput::WindowPlacement(
-                    serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
-                ))
-            }
-            (InputShape::WindowMove, InputField::Present(value)) => Some(ActionInput::WindowMove(
+            (InputShape::WindowPlacement, Some(value)) => Some(ActionInput::WindowPlacement(
+                serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
+            )),
+            (InputShape::WindowMove, Some(value)) => Some(ActionInput::WindowMove(
                 serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
             )),
             _ => {
@@ -142,8 +141,8 @@ impl ActionRequest {
             });
         }
         match raw.action {
-            InputField::Present(action) => Self::decode(action.get().as_bytes()),
-            InputField::Missing => Err(CodecError::invalid("Missing action.")),
+            Some(action) => Self::decode(action.get().as_bytes()),
+            None => Err(CodecError::invalid("Missing action.")),
         }
     }
     pub fn encode_envelope(&self) -> Vec<u8> {
@@ -187,27 +186,15 @@ impl<'de> Deserialize<'de> for ActionRequest {
 #[serde(deny_unknown_fields, bound(deserialize = "R: Deserialize<'de>"))]
 struct RawAction<R> {
     kind: String,
-    #[serde(default)]
-    input: InputField<R>,
-}
-// Explicit null must remain distinguishable from a missing field, even for input-free actions.
-#[derive(Default)]
-pub(crate) enum InputField<R> {
-    #[default]
-    Missing,
-    Present(R),
-}
-impl<'de, R: Deserialize<'de>> Deserialize<'de> for InputField<R> {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        R::deserialize(d).map(Self::Present)
-    }
+    #[serde(default, deserialize_with = "present")]
+    input: Option<R>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEnvelope<'a> {
     version: i64,
-    #[serde(borrow, default)]
-    action: InputField<&'a RawValue>,
+    #[serde(borrow, default, deserialize_with = "present")]
+    action: Option<&'a RawValue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

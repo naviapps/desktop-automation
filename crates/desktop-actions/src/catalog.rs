@@ -1,6 +1,5 @@
-use crate::{ActionInput, CodecError, action::InputField, plan::supports_action};
+use crate::{ActionInput, CodecError, plan::supports_action, serde_object::present};
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 use std::sync::OnceLock;
 
 /// Typed action names. Persistence uses each descriptor's canonical identifier.
@@ -88,18 +87,15 @@ impl InputDescriptor {
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct RawDescriptor<'a> {
+        struct RawDescriptor {
             shape: InputShape,
-            #[serde(borrow, default)]
-            parameter: InputField<&'a RawValue>,
+            #[serde(default, deserialize_with = "present")]
+            parameter: Option<InputParameter>,
         }
-        let raw: RawDescriptor<'_> = decode_metadata(data)?;
+        let raw: RawDescriptor = crate::serde_object::from_slice(data).map_err(CodecError::json)?;
         Self {
             shape: raw.shape,
-            parameter: match raw.parameter {
-                InputField::Missing => None,
-                InputField::Present(value) => Some(decode_metadata(value.get().as_bytes())?),
-            },
+            parameter: raw.parameter,
         }
         .normalized()
     }
@@ -137,7 +133,9 @@ crate::serde_object::object_serde! {
 impl InputParameter {
     /// Decode parameter metadata, including the normalized representative input.
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
-        decode_metadata::<Self>(data)?.normalized()
+        serde_json::from_slice::<Self>(data)
+            .map_err(CodecError::json)?
+            .normalized()
     }
 
     fn normalized(self) -> Result<Self, CodecError> {
@@ -147,13 +145,6 @@ impl InputParameter {
             example_input: self.example_input.normalized()?,
         })
     }
-}
-
-fn decode_metadata<'a, T: Deserialize<'a>>(data: &'a [u8]) -> Result<T, CodecError> {
-    if data.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(CodecError::invalid("Input metadata must be a JSON object."));
-    }
-    serde_json::from_slice(data).map_err(CodecError::json)
 }
 
 fn metadata_label(value: &str) -> Result<String, CodecError> {
