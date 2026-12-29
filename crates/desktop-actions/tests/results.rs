@@ -290,6 +290,26 @@ fn reducer_rejects_out_of_order_records_and_recovers_without_losing_the_step() {
 }
 
 #[test]
+fn a_panicking_result_callback_keeps_the_claimed_step_pending() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let request = ActionRequest::decode(br#"{"kind":"action.editing.copy"}"#).unwrap();
+    let mut run = ActionExecution::new(Plan::for_action(&request, Platform::Windows));
+    let (id, _) = run.next_step().unwrap().unwrap();
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        run.record_with(id, None, || panic!("host failed to produce a result"))
+    }));
+    assert!(outcome.is_err());
+    assert_eq!(run.pending_step_id(), Some(id));
+    assert_eq!(run.next_step(), Err(ExecutionError::StepOutstanding));
+    run.record(id, ActionResult::success(), None).unwrap();
+    assert_eq!(
+        run.report().unwrap().final_result(),
+        &ActionResult::success()
+    );
+}
+
+#[test]
 fn copy_runs_retain_the_same_report_after_rejected_and_replayed_records() {
     use serde_json::json;
 

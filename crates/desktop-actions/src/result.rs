@@ -549,6 +549,7 @@ impl ActionExecution {
     }
 
     /// Takes the result only after accepting the outstanding step ID and duration.
+    /// If the callback unwinds, the same step remains outstanding.
     pub fn record_with(
         &mut self,
         id: u64,
@@ -569,6 +570,7 @@ impl ActionExecution {
         if !valid_duration(duration) {
             return Err(ExecutionError::InvalidDuration);
         }
+        let result = result();
         let PendingStep {
             permission_hints,
             is_fallback,
@@ -579,7 +581,7 @@ impl ActionExecution {
                 .map(|hint| hint.permission)
                 .collect(),
             is_fallback,
-            result: result(),
+            result,
             duration_seconds: duration,
         };
         let succeeded = matches!(attempt.result(), ActionResult::Success {});
