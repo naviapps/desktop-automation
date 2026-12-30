@@ -68,18 +68,7 @@ depends = ["check-consumers", "check-notices"]
 
 [tasks.check-consumers]
 description = "Run independent Cargo consumers in each feature mode"
-depends = ["check-consumer-graphs"]
-run = [
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer --features macos",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-actions-consumer --features windows",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer --features macos",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package desktop-applications-consumer --features windows",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer --features macos",
-  "cargo run --manifest-path fixtures/consumers/rust/Cargo.toml --target-dir target --locked --offline --package window-management-consumer --features windows",
-]
+run = "sh scripts/check-consumer-graph.sh run"
 
 [tasks.clean]
 description = "Remove Cargo build artifacts from target"

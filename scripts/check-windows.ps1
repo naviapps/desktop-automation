@@ -228,7 +228,10 @@ try {
 
     Write-Host "Source commit: $SourceCommit; selected inputs SHA-256: $inputFingerprint"
     if ($captured) { Write-Host "Owner-supplied source fingerprint: $SourceFingerprint" }
-    Invoke-Cargo fetch --locked --target $target
+    # Distribution needs all locked dependencies for packaging and consumer graphs.
+    $fetchTarget = @()
+    if (-not $Distribution) { $fetchTarget = @('--target', $target) }
+    Invoke-Cargo fetch --locked @fetchTarget
     Invoke-Cargo clippy --workspace --all-targets --locked --offline --target $target '--' -D warnings
     Invoke-Cargo test --workspace --locked --offline --target $target
 
@@ -258,14 +261,13 @@ try {
     }
 
     $consumer = 'fixtures/consumers/rust/Cargo.toml'
-    Invoke-Cargo fetch --manifest-path $consumer --locked --target $target
+    Invoke-Cargo fetch --manifest-path $consumer --locked @fetchTarget
     foreach ($plan in $plans) {
         $package = if ($plan -eq 'window-management') { 'window-management-consumer' } else { "desktop-$plan-consumer" }
         Invoke-Cargo run --manifest-path $consumer --package $package --locked --offline --target $target
         Invoke-Cargo run --manifest-path $consumer --package $package --features windows --locked --offline --target $target
     }
     if ($Distribution) {
-        Invoke-Cargo fetch --locked
         Invoke-Cargo package --workspace --exclude desktop-applications-macos-acceptance --exclude desktop-applications-windows-acceptance --locked --offline --allow-dirty --target $target
     }
 
