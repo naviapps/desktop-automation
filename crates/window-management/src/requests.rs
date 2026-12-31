@@ -1,7 +1,7 @@
 use crate::displays::{adjacent_display, first_matching};
 use crate::{
-    Display, DisplayQuery, Placement, Rect, center_preserving_size, preserving_relative_position,
-    select_display,
+    Display, DisplayFallback, DisplayQuery, Placement, Rect, center_preserving_size,
+    preserving_relative_position, select_display,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,22 +16,31 @@ crate::serde_object::object_serde! {
     /// Persistable selection rule. Identifiers belong to their platform and are not portable IDs.
     #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
     pub enum DisplayTarget {
+        /// The main display.
         Main {},
         /// Greatest positive window overlap, with the same tie and zero-size rules as DisplayQuery.
         ContainingWindow {},
+        /// The display that contains a point.
         Point {
+            /// Horizontal position.
             x: f64,
+            /// Vertical position.
             y: f64,
         },
+        /// The display with an identifier.
         DisplayIdentifier {
+            /// The identifier of the platform.
             display_identifier: u64,
         },
+        /// A display by its position in [`ordered_indices`](crate::ordered_indices).
         OrderedIndex {
+            /// The position, starting at zero.
             ordered_index: i64,
         },
     }
 }
 impl DisplayTarget {
+    /// Replaces coordinates that are not finite with zero, and negative positions with the first.
     pub fn normalized(self) -> Self {
         match self {
             Self::Point { x, y } => Self::Point {
@@ -70,10 +79,13 @@ pub fn normalized_inset(value: f64) -> f64 {
     finite(value).max(0.0)
 }
 
+/// The part of a display to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DisplayArea {
+    /// The whole display.
     Full,
+    /// The part that the menu bar, Dock and taskbar leave free.
     #[default]
     Visible,
 }
@@ -85,17 +97,22 @@ crate::serde_object::object_serde! {
     /// Serde rejects unknown fields and explicit nulls; omitted optional fields take these defaults.
     #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
     pub struct PlacementRequest {
+        /// The size and position within the area.
         pub placement: Placement,
         // The versioned storage key is independent of the public API's display terminology.
+        /// The display to place the window on.
         #[serde(default, rename = "screen")]
         pub display: DisplayTarget,
+        /// The part of the display to use.
         #[serde(default)]
         pub area: DisplayArea,
+        /// The margin around the window.
         #[serde(default)]
         pub inset: f64,
     }
 }
 impl PlacementRequest {
+    /// Normalizes the placement, display and margin.
     pub fn normalized(self) -> Self {
         Self {
             placement: self.placement.normalized(),
@@ -106,10 +123,13 @@ impl PlacementRequest {
     }
 }
 
+/// A direction through the displays in [`ordered_indices`](crate::ordered_indices).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CycleDirection {
+    /// The next display. After the last comes the first.
     Next,
+    /// The previous display. Before the first comes the last.
     Previous,
 }
 fn default_true() -> bool {
@@ -118,9 +138,12 @@ fn default_true() -> bool {
 crate::serde_object::object_serde! {
     "MoveRequest";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// A move to another display.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
     pub struct MoveRequest {
+        /// Which display to move to.
         pub direction: CycleDirection,
+        /// Whether to keep the relative position. If not, the window is centered.
         #[serde(default = "default_true")]
         pub preserves_relative_position: bool,
     }
@@ -131,7 +154,7 @@ pub fn placement_frame(
     request: PlacementRequest,
     window: Rect,
     displays: &[Display],
-    fallback: bool,
+    fallback: DisplayFallback,
 ) -> Option<Rect> {
     placement_frame_with_grid_rounding(request, window, displays, fallback, false)
 }
@@ -143,7 +166,7 @@ pub fn placement_frame_rounding_grid_edges(
     request: PlacementRequest,
     window: Rect,
     displays: &[Display],
-    fallback: bool,
+    fallback: DisplayFallback,
 ) -> Option<Rect> {
     placement_frame_with_grid_rounding(request, window, displays, fallback, true)
 }
@@ -152,7 +175,7 @@ fn placement_frame_with_grid_rounding(
     request: PlacementRequest,
     window: Rect,
     displays: &[Display],
-    fallback: bool,
+    fallback: DisplayFallback,
     round_grid_edges: bool,
 ) -> Option<Rect> {
     let index = select_display(displays, request.display.target(window), fallback)?;
@@ -171,24 +194,24 @@ fn placement_frame_with_grid_rounding(
 /// Resolve an adjacent-display move in the same coordinate space as the supplied display frames.
 /// The source uses the same greatest-overlap selection as a containing-window placement.
 /// A window already on the only display keeps its normalized frame.
-pub fn movement_frame(
+pub fn move_frame(
     request: MoveRequest,
     window: Rect,
     displays: &[Display],
-    fallback: bool,
+    fallback: DisplayFallback,
 ) -> Option<Rect> {
-    movement_plan(request, window, displays, fallback).map(|plan| plan.frame)
+    move_plan(request, window, displays, fallback).map(|plan| plan.frame)
 }
 
 /// A resolved adjacent-display move and its native frame-write decision.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MovementPlan {
+pub struct MovePlan {
     /// Resolved frame in the same coordinate space as the input displays.
     pub frame: Rect,
     only_display: bool,
 }
 
-impl MovementPlan {
+impl MovePlan {
     /// Returns the frame to write. The adapter supplies the current frame in the
     /// representation its native operation compares. An equal frame still
     /// requests a write when cycling across multiple displays.
@@ -198,23 +221,23 @@ impl MovementPlan {
 }
 
 /// Resolve an adjacent-display move without issuing a native frame write.
-pub fn movement_plan(
+pub fn move_plan(
     request: MoveRequest,
     window: Rect,
     displays: &[Display],
-    fallback: bool,
-) -> Option<MovementPlan> {
+    fallback: DisplayFallback,
+) -> Option<MovePlan> {
     let target = DisplayQuery::ContainingWindow(window);
     let only_display = displays.len() == 1;
-    let source = match select_display(displays, target, false) {
+    let source = match select_display(displays, target, DisplayFallback::None) {
         Some(_) if only_display => {
-            return Some(MovementPlan {
+            return Some(MovePlan {
                 frame: window.normalized(),
                 only_display,
             });
         }
         Some(index) => index,
-        None if fallback => first_matching(displays, |_| true)?,
+        None if fallback == DisplayFallback::FirstDisplay => first_matching(displays, |_| true)?,
         None => return None,
     };
     let next = adjacent_display(
@@ -229,7 +252,7 @@ pub fn movement_plan(
     } else {
         center_preserving_size(window, to)
     };
-    Some(MovementPlan {
+    Some(MovePlan {
         frame,
         only_display,
     })

@@ -375,11 +375,15 @@ fn display_order_and_targets_are_explicit() {
         DisplayQuery::OrderedIndex(2),
     ] {
         assert_eq!(
-            select_display(&displays, query, false),
+            select_display(&displays, query, DisplayFallback::None),
             Some(0),
             "{query:?}"
         );
-        assert_eq!(select_display(&displays, query, true), Some(0), "{query:?}");
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::FirstDisplay),
+            Some(0),
+            "{query:?}"
+        );
     }
 }
 
@@ -411,19 +415,31 @@ fn display_order_keeps_absent_identifiers_after_the_full_native_identifier_range
     ];
     assert_eq!(ordered_indices(&displays), [3, 1, 0, 2]);
     assert_eq!(
-        select_display(&displays, DisplayQuery::Identifier(0), false),
+        select_display(
+            &displays,
+            DisplayQuery::Identifier(0),
+            DisplayFallback::None
+        ),
         Some(3)
     );
     assert_eq!(
-        select_display(&displays, DisplayQuery::Identifier(u64::MAX), false),
+        select_display(
+            &displays,
+            DisplayQuery::Identifier(u64::MAX),
+            DisplayFallback::None
+        ),
         Some(1)
     );
     assert_eq!(
-        select_display(&displays, DisplayQuery::Main, false),
+        select_display(&displays, DisplayQuery::Main, DisplayFallback::None),
         Some(0)
     );
     assert_eq!(
-        select_display(&[primary], DisplayQuery::Identifier(0), false),
+        select_display(
+            &[primary],
+            DisplayQuery::Identifier(0),
+            DisplayFallback::None
+        ),
         None
     );
 }
@@ -453,10 +469,26 @@ fn missing_display_queries_fall_back_only_to_the_first_ordered_display() {
         DisplayQuery::OrderedIndex(9),
         DisplayQuery::OrderedIndex(-1),
     ] {
-        assert_eq!(select_display(&displays, query, false), None, "{query:?}");
-        assert_eq!(select_display(&displays, query, true), Some(1), "{query:?}");
-        assert_eq!(select_display(&[], query, false), None, "{query:?}");
-        assert_eq!(select_display(&[], query, true), None, "{query:?}");
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::None),
+            None,
+            "{query:?}"
+        );
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::FirstDisplay),
+            Some(1),
+            "{query:?}"
+        );
+        assert_eq!(
+            select_display(&[], query, DisplayFallback::None),
+            None,
+            "{query:?}"
+        );
+        assert_eq!(
+            select_display(&[], query, DisplayFallback::FirstDisplay),
+            None,
+            "{query:?}"
+        );
     }
 }
 
@@ -498,7 +530,11 @@ fn display_order_treats_signed_zeros_as_equal_coordinates() {
     assert_eq!(ordered_indices(&displays), [0, 4, 2, 3, 1]);
     for (rank, index) in [0, 4, 2, 3, 1].into_iter().enumerate() {
         assert_eq!(
-            select_display(&displays, DisplayQuery::OrderedIndex(rank as i64), false),
+            select_display(
+                &displays,
+                DisplayQuery::OrderedIndex(rank as i64),
+                DisplayFallback::None
+            ),
             Some(index)
         );
     }
@@ -506,11 +542,21 @@ fn display_order_treats_signed_zeros_as_equal_coordinates() {
         DisplayQuery::Point(10.0, 10.0),
         DisplayQuery::ContainingWindow(rect(10.0, 10.0, 20.0, 20.0)),
     ] {
-        assert_eq!(select_display(&displays, query, false), Some(0));
-        assert_eq!(select_display(&displays, query, true), Some(0));
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::None),
+            Some(0)
+        );
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::FirstDisplay),
+            Some(0)
+        );
     }
     assert_eq!(
-        select_display(&displays, DisplayQuery::Identifier(99), true),
+        select_display(
+            &displays,
+            DisplayQuery::Identifier(99),
+            DisplayFallback::FirstDisplay
+        ),
         Some(0)
     );
     assert_eq!(index_containing_point(&displays, 150.0, 10.0), Some(4));

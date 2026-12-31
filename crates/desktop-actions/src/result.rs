@@ -6,20 +6,33 @@ use std::collections::BTreeSet;
 const APPLE_EVENT_NOT_PERMITTED: i64 = -1743;
 const APPLE_SCRIPT_ERROR_NUMBER: &str = "AppleScript error number";
 
+/// The category of a failed action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {
+    /// The input is invalid.
     InvalidInput,
+    /// A macOS permission is missing.
     PermissionDenied,
+    /// The target was not found.
     NotFound,
+    /// The target could not be opened.
     OpenFailed,
+    /// A script failed.
     AppleScriptFailed,
+    /// The screen could not be captured.
     ScreenCaptureFailed,
+    /// The adapter or host failed.
     InternalError,
+    /// The platform does not support the action.
     UnsupportedAction,
+    /// Windows denied access to the target.
     AccessDenied,
+    /// An operating system call failed.
     NativeFailed,
+    /// The action exceeded its time limit.
     TimedOut,
+    /// Too many actions are running.
     Busy,
 }
 
@@ -49,20 +62,25 @@ crate::serde_object::object_serde! {
     /// Diagnostic input for an error factory. Optional fields may be omitted, never null.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     pub struct ErrorSpec {
+        /// The category of the failure.
         pub code: ErrorCode,
+        /// A message in English. An empty one is replaced by a default.
         pub diagnostic_message: String,
+        /// The missing permission. Required for [`ErrorCode::PermissionDenied`] only.
         #[serde(
             default,
             deserialize_with = "present",
             skip_serializing_if = "Option::is_none"
         )]
         pub permission: Option<Permission>,
+        /// The AppleScript error number, for script and Automation failures.
         #[serde(
             default,
             deserialize_with = "present",
             skip_serializing_if = "Option::is_none"
         )]
         pub apple_script_error_number: Option<i64>,
+        /// The operating system error, for native failures.
         #[serde(
             default,
             deserialize_with = "present",
@@ -77,6 +95,7 @@ crate::serde_object::object_serde! {
 #[serde(transparent)]
 pub struct ActionError(ErrorSpec);
 impl ActionError {
+    /// Checks that the optional fields suit the code.
     pub fn new(mut spec: ErrorSpec) -> Result<Self, String> {
         if spec.code == ErrorCode::PermissionDenied {
             if spec.permission.is_none() {
@@ -123,7 +142,7 @@ impl ActionError {
                 ErrorCode::UnsupportedAction => "Unsupported action".into(),
                 ErrorCode::AccessDenied => "Native access denied".into(),
                 ErrorCode::NativeFailed => "Native operation failed".into(),
-                ErrorCode::TimedOut => "ActionRequest timed out".into(),
+                ErrorCode::TimedOut => "Action timed out".into(),
                 ErrorCode::Busy => "Execution capacity is full".into(),
             }
         } else {
@@ -186,6 +205,7 @@ impl ActionError {
         })
         .expect("code without permission")
     }
+    /// The code, message and optional fields.
     pub fn spec(&self) -> &ErrorSpec {
         &self.0
     }
@@ -199,10 +219,13 @@ impl<'de> Deserialize<'de> for ActionError {
         Self::new(spec).map_err(D::Error::custom)
     }
 }
+/// Why an action had nothing to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SkipReason {
+    /// No application is frontmost.
     NoFrontmostApplication,
+    /// No window is focused.
     NoFocusedWindow,
 }
 crate::serde_object::object_serde! {
@@ -213,17 +236,29 @@ crate::serde_object::object_serde! {
         rename_all_fields = "camelCase",
         deny_unknown_fields
     )]
+    /// The result of an action. Success means that the system accepted the request.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     pub enum ActionResult {
+        /// The system accepted the request.
         Success {},
-        Skipped { skip_reason: SkipReason },
-        Failure { error: ActionError },
+        /// There was nothing to act on.
+        Skipped {
+            /// What was missing.
+            skip_reason: SkipReason,
+        },
+        /// The action failed.
+        Failure {
+            /// The failure.
+            error: ActionError,
+        },
     }
 }
 impl ActionResult {
+    /// A successful result.
     pub fn success() -> Self {
         Self::Success {}
     }
+    /// A failed result.
     pub fn failure(error: ActionError) -> Self {
         Self::Failure { error }
     }
@@ -231,6 +266,7 @@ impl ActionResult {
 fn valid_duration(value: Option<f64>) -> bool {
     value.is_none_or(|v| v.is_finite() && (0.0..9_223_372_036_854_775_808.0).contains(&v))
 }
+/// One attempt at an instruction.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attempt {
@@ -241,6 +277,7 @@ pub struct Attempt {
     duration_seconds: Option<f64>,
 }
 impl Attempt {
+    /// Records an attempt. The duration must be finite and not negative.
     pub fn new(
         required_permissions: BTreeSet<Permission>,
         is_fallback: bool,
@@ -257,9 +294,11 @@ impl Attempt {
             duration_seconds,
         })
     }
+    /// The result of the attempt.
     pub fn result(&self) -> &ActionResult {
         &self.result
     }
+    /// Whether the instruction was a fallback.
     pub fn is_fallback(&self) -> bool {
         self.is_fallback
     }
@@ -297,6 +336,7 @@ pub struct ActionExecutionReport {
     attempts: Vec<Attempt>,
 }
 impl ActionExecutionReport {
+    /// Creates a report. Without attempts, it reports an internal failure.
     pub fn new(attempts: Vec<Attempt>) -> Self {
         if attempts.is_empty() {
             Self::without_attempts(
@@ -320,12 +360,15 @@ impl ActionExecutionReport {
             ],
         }
     }
+    /// The attempts in order.
     pub fn attempts(&self) -> &[Attempt] {
         &self.attempts
     }
+    /// The result of the last attempt.
     pub fn final_result(&self) -> &ActionResult {
         &self.attempts.last().expect("nonempty outcome").result
     }
+    /// Whether a fallback ran.
     pub fn did_attempt_fallback(&self) -> bool {
         self.attempts.iter().any(|a| a.is_fallback)
     }
@@ -368,11 +411,16 @@ impl<'de> Deserialize<'de> for ActionExecutionReport {
         Ok(result)
     }
 }
+/// A misuse of [`ActionExecution`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionError {
+    /// The previous step has no result yet.
     StepOutstanding,
+    /// The identifier does not belong to the outstanding step.
     InvalidStep,
+    /// The duration is negative or not finite.
     InvalidDuration,
+    /// Steps remain.
     NotFinished,
 }
 
@@ -394,10 +442,15 @@ struct PendingStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MacosPrerequisite {
+    /// The Accessibility permission.
     Accessibility,
+    /// The permission to post key events.
     SyntheticKeyEvents,
+    /// A running System Events process.
     StartSystemEvents,
+    /// The Automation permission.
     Automation,
+    /// The Screen Recording permission.
     ScreenRecording,
 }
 
@@ -409,6 +462,7 @@ pub struct ActionExecution {
     progress: ExecutionProgress,
 }
 impl ActionExecution {
+    /// Starts a plan.
     pub fn new(plan: Plan) -> Self {
         Self::from_steps(plan.steps, plan.platform)
     }
@@ -483,6 +537,7 @@ impl ActionExecution {
                 start.into_iter().chain([check])
             })
     }
+    /// Claims the next step, or returns `None` once a result is final.
     pub fn next_step(&mut self) -> Result<Option<(u64, Step)>, ExecutionError> {
         let ExecutionProgress::Running {
             steps,
@@ -499,11 +554,11 @@ impl ActionExecution {
             let report = match self.platform {
                 Platform::Macos => ActionExecutionReport::without_attempts(
                     ErrorCode::UnsupportedAction,
-                    "ActionRequest is unsupported on macOS",
+                    "Action is unsupported on macOS",
                 ),
                 Platform::Windows => ActionExecutionReport::without_attempts(
                     ErrorCode::UnsupportedAction,
-                    "ActionRequest is unsupported on Windows",
+                    "Action is unsupported on Windows",
                 ),
             };
             self.progress = ExecutionProgress::Finished(report);
@@ -537,6 +592,7 @@ impl ActionExecution {
         }
     }
 
+    /// Records the result of the claimed step.
     pub fn record(
         &mut self,
         id: u64,
@@ -590,6 +646,7 @@ impl ActionExecution {
         }
         Ok(())
     }
+    /// The report of a finished execution.
     pub fn report(&self) -> Result<ActionExecutionReport, ExecutionError> {
         self.report_ref().cloned()
     }

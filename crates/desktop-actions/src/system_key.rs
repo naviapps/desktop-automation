@@ -4,16 +4,25 @@ use crate::ActionKind;
 /// macOS NX key types must never be sent as ordinary CG keyboard key codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemKey {
+    /// Raise the volume.
     VolumeUp,
+    /// Lower the volume.
     VolumeDown,
+    /// Mute or unmute.
     ToggleAudioMute,
+    /// Play or pause.
     PlayPause,
+    /// Next track.
     Next,
+    /// Previous track.
     Previous,
+    /// Raise the display brightness.
     BrightnessUp,
+    /// Lower the display brightness.
     BrightnessDown,
 }
 impl SystemKey {
+    /// The key for an action, or `None` if the action is not a system key.
     pub fn for_action(kind: ActionKind) -> Option<Self> {
         Some(match kind {
             ActionKind::VolumeUp => Self::VolumeUp,

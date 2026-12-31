@@ -3,29 +3,43 @@
 /// Host-selected behavior after a completed operation fails or is skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceFailureBehavior {
+    /// Stop the sequence.
     Stop,
+    /// Run the next request.
     Continue,
 }
 
 /// The delivery from one bounded action runner, not acknowledgement of OS effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceActionResult {
+    /// The action succeeded.
     Success,
+    /// The action failed.
     Failure,
+    /// The action had nothing to act on.
     Skipped,
+    /// The action was cancelled.
     Cancelled,
+    /// The action timed out.
     TimedOut,
+    /// The runner had no capacity for the action.
     Busy,
 }
 
 /// Completion describes delivery of every request, not success of every effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceStatus {
+    /// Requests remain.
     Running,
+    /// Every request was delivered.
     Completed,
+    /// A failed or skipped request ended the sequence.
     Stopped,
+    /// The sequence or a request was cancelled.
     Cancelled,
+    /// A request timed out.
     TimedOut,
+    /// The runner had no capacity for a request.
     Busy,
 }
 
@@ -41,6 +55,7 @@ pub struct ActionSequence {
 }
 
 impl ActionSequence {
+    /// Creates a sequence of `count` requests. An empty one is already complete.
     pub fn new(count: usize, failure_behavior: SequenceFailureBehavior) -> Self {
         Self {
             count,
@@ -99,12 +114,15 @@ impl ActionSequence {
         }
     }
 
+    /// The current status.
     pub fn status(&self) -> SequenceStatus {
         self.status
     }
+    /// How many results were recorded.
     pub fn recorded_count(&self) -> usize {
         self.recorded
     }
+    /// Whether every request was delivered and succeeded.
     pub fn all_actions_succeeded(&self) -> bool {
         self.status == SequenceStatus::Completed && !self.unsuccessful
     }

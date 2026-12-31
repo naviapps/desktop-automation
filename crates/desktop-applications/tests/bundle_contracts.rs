@@ -1,6 +1,5 @@
 use desktop_applications::{
-    LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_application_launch,
-    select_display_name,
+    LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_launch, select_display_name,
 };
 
 #[test]
@@ -39,7 +38,7 @@ fn macos_launch_plans_paths_and_orders_installed_lookups() {
         ("", Search, [Named, Registered].as_slice(), None),
         ("Editor.app\0", Search, [Registered, Named].as_slice(), None),
     ] {
-        let plan = plan_application_launch(target);
+        let plan = plan_launch(target);
         assert_eq!(plan.kind, kind, "{target:?}");
         assert_eq!(plan.order, order, "{target:?}");
         assert_eq!(plan.bundle_file_name.as_deref(), file_name, "{target:?}");
@@ -60,7 +59,7 @@ fn installed_names_keep_their_spelling_and_follow_foundation_extension_rules() {
         ("Editor%2eapp", "Editor%2eapp.app"),
         (" Editor\u{200b}", " Editor\u{200b}.app"),
     ] {
-        let plan = plan_application_launch(target);
+        let plan = plan_launch(target);
         assert_eq!(
             plan.bundle_file_name.as_deref(),
             Some(expected),

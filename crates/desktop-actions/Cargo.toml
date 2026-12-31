@@ -1,16 +1,109 @@
 [package]
 name = "desktop-actions"
 version.workspace = true
+categories = ["gui", "os"]
 edition.workspace = true
+include = ["/src", "/tests", "/README.md", "/LICENSE"]
+keywords = ["automation", "desktop", "keyboard", "shortcut", "launcher"]
 license.workspace = true
 publish = ["crates-io"]
-readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-description = "Portable action types, execution plans, and outcome handling"
+description = "Validate, plan and run desktop actions on macOS and Windows"
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+native = [
+  "desktop-applications/native",
+  "window-management/native",
+  "dep:dispatch2",
+  "dep:libc",
+  "dep:nix",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:objc2-foundation",
+  "dep:windows",
+  "dep:windows-sys",
+]
 
 [dependencies]
+desktop-applications = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
 url = "2"
 window-management.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
+nix = { workspace = true, features = [
+  "event",
+  "fs",
+  "process",
+  "signal",
+  "term",
+], optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = [
+  "NSEvent",
+  "NSGraphicsContext",
+  "NSWorkspace",
+  "objc2-core-graphics",
+], optional = true }
+objc2-core-foundation = { workspace = true, features = [
+  "CFCharacterSet",
+  "CFData",
+  "CFString",
+], optional = true }
+objc2-core-graphics = { workspace = true, features = [
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGRemoteOperation",
+], optional = true }
+objc2-foundation = { workspace = true, features = [
+  "NSArray",
+  "NSData",
+  "NSFileManager",
+  "NSObjCRuntime",
+  "NSPathUtilities",
+  "NSString",
+  "NSURL",
+], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+], optional = true }
+# ShellExecuteExW requires Registry because SHELLEXECUTEINFOW contains an HKEY.
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_System_Shutdown",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { workspace = true, features = [
+  "NSRunningApplication",
+] }
+objc2-core-foundation = { workspace = true, features = [
+  "CFDate",
+  "CFRunLoop",
+] }
+
+[[example]]
+name = "macos_system_events_probe"
+required-features = ["native"]

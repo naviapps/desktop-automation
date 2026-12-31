@@ -3,22 +3,28 @@ use std::borrow::Borrow;
 use std::collections::BTreeSet;
 
 crate::serde_object::object_serde! {
-    "SnapshotFilter";
+    "WindowFilter";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     /// Reusable snapshot selection. Identifiers belong to their native platform;
     /// application identifiers are opaque host/adapter strings, not paths to execute.
     #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
-    pub struct SnapshotFilter {
+    pub struct WindowFilter {
+        /// Applications to include. Empty includes all.
         #[serde(default)]
         pub included_owner_application_identifiers: BTreeSet<String>,
+        /// Processes to include. Empty includes all.
         #[serde(default)]
         pub included_owner_process_identifiers: BTreeSet<i64>,
+        /// Windows to include. Empty includes all.
         #[serde(default)]
         pub included_window_identifiers: BTreeSet<u64>,
+        /// Applications to exclude.
         #[serde(default)]
         pub excluded_owner_application_identifiers: BTreeSet<String>,
+        /// Processes to exclude.
         #[serde(default)]
         pub excluded_owner_process_identifiers: BTreeSet<i64>,
+        /// Windows to exclude.
         #[serde(default)]
         pub excluded_window_identifiers: BTreeSet<u64>,
     }
@@ -26,7 +32,7 @@ crate::serde_object::object_serde! {
 
 /// Candidate selection before resolving optional application metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotIdentityMatch {
+pub enum FilterMatch {
     /// A numeric identity condition rejected the candidate.
     Excluded,
     /// The candidate passed every condition without an application identifier.
@@ -35,7 +41,7 @@ pub enum SnapshotIdentityMatch {
     RequiresApplicationIdentifier,
 }
 
-impl SnapshotFilter {
+impl WindowFilter {
     /// Whether supplying an application identifier can affect a numeric match.
     pub fn has_application_conditions(&self) -> bool {
         !self.included_owner_application_identifiers.is_empty()
@@ -43,13 +49,13 @@ impl SnapshotFilter {
     }
 
     /// Evaluate the numeric identity and determine whether application metadata can affect selection.
-    pub fn match_identity(&self, window: u64, process: i64) -> SnapshotIdentityMatch {
+    pub fn match_identity(&self, window: u64, process: i64) -> FilterMatch {
         if !self.matches_numeric_identity(window, process) {
-            SnapshotIdentityMatch::Excluded
+            FilterMatch::Excluded
         } else if self.has_application_conditions() {
-            SnapshotIdentityMatch::RequiresApplicationIdentifier
+            FilterMatch::RequiresApplicationIdentifier
         } else {
-            SnapshotIdentityMatch::Included
+            FilterMatch::Included
         }
     }
 

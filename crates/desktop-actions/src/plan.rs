@@ -8,14 +8,20 @@ use window_management::{MoveRequest, PlacementRequest};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Platform {
+    /// macOS.
     Macos,
+    /// Windows.
     Windows,
 }
+/// A macOS permission that an instruction can need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
+    /// Control of other applications and synthetic input.
     Accessibility,
+    /// Apple events sent to other applications.
     Automation,
+    /// Capture of the screen.
     ScreenRecording,
 }
 crate::serde_object::object_serde! {
@@ -29,66 +35,104 @@ crate::serde_object::object_serde! {
     /// Deterministic native instructions. Construction and inspection have no OS effects.
     #[derive(Debug, Clone, PartialEq, Serialize)]
     pub enum Method {
+        /// Presses a key with a virtual key code of the target platform.
         KeyEvent {
+            /// The virtual key code.
             key_code: u16,
+            /// [`ModifierFlags`] bits.
             modifiers: u16,
         },
         /// Resolves a lowercase ASCII letter on the effective macOS keyboard layout.
         MacosEditingKey {
+            /// The letter, from `b'a'` to `b'z'`.
             letter: u8,
+            /// Whether to hold Shift as well as Command.
             shift: bool,
         },
         /// Posts a USB HID keyboard usage as a Windows scan code.
         WindowsPhysicalKey {
+            /// The USB HID usage.
             usage: u16,
+            /// [`ModifierFlags`] bits.
             modifiers: u16,
         },
+        /// Presses a media, volume or brightness key.
         SystemKey {
+            /// The code of the target platform.
             code: u16,
         },
         /// Accepted in supplied plans and resolved to a target key before execution.
         KeyboardShortcut {
+            /// The combination, as accepted by [`parse_shortcut`](crate::parse_shortcut).
             value: String,
         },
+        /// Runs AppleScript source.
         AppleScript {
+            /// The script.
             source: String,
+            /// Whether System Events must be running first.
             launches_system_events: bool,
+            /// Whether the script also needs the Accessibility permission.
             uses_accessibility: bool,
         },
+        /// Opens a URL.
         OpenUrl {
+            /// An absolute URL.
             value: String,
         },
+        /// Opens a folder.
         OpenFolder {
+            /// The path of the folder.
             value: String,
         },
+        /// Launches an application.
         LaunchApplication {
+            /// The name, path or identifier of the application.
             value: String,
         },
+        /// Runs a shortcut from the macOS Shortcuts app.
         RunShortcut {
+            /// The name of the shortcut.
             value: String,
         },
+        /// Hides the frontmost application.
         HideFrontmostApplication {},
+        /// Asks the frontmost application to quit.
         TerminateFrontmostApplication {},
+        /// Locks the Windows session.
         LockSession {},
+        /// Shows or restores the Windows desktop.
         ToggleDesktop {},
+        /// Runs the macOS `screencapture` tool.
         ScreenCapture {
+            /// The arguments for the tool.
             arguments: Vec<String>,
         },
+        /// Moves and resizes the focused window.
         WindowPlacement {
+            /// Where to place it.
             request: PlacementRequest,
         },
+        /// Moves the focused window to another display.
         WindowMove {
+            /// Which display to move to.
             request: MoveRequest,
         },
+        /// Minimizes the focused window.
         WindowMinimize {},
+        /// Asks the focused window to close.
         WindowClose {},
+        /// Enters or leaves full screen for the focused window.
         WindowToggleFullScreen {},
+        /// Reports invalid input. It has no effect on the desktop.
         InvalidInput {
+            /// A diagnostic message.
             message: String,
         },
     }
 }
 impl Method {
+    /// The permissions that this instruction needs on `platform`.
     pub fn permissions(&self, platform: Platform) -> BTreeSet<Permission> {
         self.permission_hints(platform)
             .iter()
@@ -139,9 +183,12 @@ impl Method {
 crate::serde_object::object_serde! {
     "Step";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// One instruction of a plan.
     #[derive(Debug, Clone, PartialEq, Serialize)]
     pub struct Step {
+        /// The instruction.
         pub method: Method,
+        /// Whether to run it only when the steps before it failed.
         #[serde(default)]
         pub is_fallback: bool,
     }
@@ -163,37 +210,53 @@ impl Step {
 crate::serde_object::object_serde! {
     "PermissionSet";
     #[serde(deny_unknown_fields)]
+    /// The permissions that a plan needs.
     #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
     pub struct PermissionSet {
+        /// Permissions that the primary steps need.
         pub primary: BTreeSet<Permission>,
+        /// Permissions that the fallback steps need.
         pub fallback: BTreeSet<Permission>,
     }
 }
+/// Why an instruction needs a permission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionReason {
+    /// To use the Accessibility API.
     Accessibility,
+    /// To send key events.
     AccessibilityKeyEvent,
+    /// To control windows.
     AccessibilityWindowing,
+    /// To send Apple events.
     AutomationAppleEvents,
+    /// To capture the screen.
     ScreenRecordingCapture,
 }
 crate::serde_object::object_serde! {
     "PermissionHint";
     #[serde(deny_unknown_fields)]
+    /// A permission with the reason for it.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     pub struct PermissionHint {
+        /// The permission.
         pub permission: Permission,
+        /// Why it is needed.
         pub reason: PermissionReason,
     }
 }
 crate::serde_object::object_serde! {
     "PlanMetadata";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    /// What the steps of a plan need.
     #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
     pub struct PlanMetadata {
+        /// Whether the plan has steps and all of them have valid input.
         pub is_executable: bool,
+        /// Every permission that the steps need.
         pub permissions: PermissionSet,
+        /// Each needed permission once, with the reason for it.
         pub hints: Vec<PermissionHint>,
     }
 }
@@ -226,12 +289,16 @@ impl PlanMetadata {
 /// for the requested action; callers must report unsupported rather than success.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Plan {
+    /// The platform that the plan is for.
     pub platform: Platform,
+    /// The instructions in order.
     pub steps: Vec<Step>,
+    /// What the steps need.
     #[serde(flatten)]
     pub metadata: PlanMetadata,
 }
 impl Plan {
+    /// Plans a request for `platform`.
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
         Self::with_metadata(
             Self::action_steps(action.kind(), action.input(), platform),

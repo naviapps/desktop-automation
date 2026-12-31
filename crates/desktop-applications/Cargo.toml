@@ -1,16 +1,93 @@
 [package]
 name = "desktop-applications"
 version.workspace = true
+categories = ["gui", "os"]
 edition.workspace = true
+include = ["/src", "/tests", "/README.md", "/LICENSE"]
+keywords = ["application", "desktop", "process", "launcher", "icon"]
 license.workspace = true
 publish = ["crates-io"]
-readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
-description = "Portable application identities, lifecycle contracts, and resource types"
+description = "Find, observe, open and control applications on macOS and Windows"
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+native = [
+  "dep:block2",
+  "dep:dispatch2",
+  "dep:libc",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-core-foundation",
+  "dep:objc2-foundation",
+  "dep:windows-sys",
+]
 
 [dependencies]
 serde.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true, optional = true }
+dispatch2 = { workspace = true, features = [
+  "objc2",
+], optional = true }
+libc = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = [
+  "NSAppearance",
+  "NSApplication",
+  "NSImage",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSWorkspace",
+  "block2",
+  "libc",
+], optional = true }
+objc2-core-foundation = { workspace = true, features = [
+  "CFBundle",
+  "CFDictionary",
+  "CFURL",
+], optional = true }
+objc2-foundation = { workspace = true, features = [
+  "NSArray",
+  "NSBundle",
+  "NSCharacterSet",
+  "NSData",
+  "NSDate",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSFileManager",
+  "NSKeyValueObserving",
+  "NSLocale",
+  "NSNotification",
+  "NSObjCRuntime",
+  "NSOperation",
+  "NSPathUtilities",
+  "NSPropertyList",
+  "NSRange",
+  "NSString",
+  "NSURL",
+  "block2",
+  "objc2-core-foundation",
+], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
 [dev-dependencies]
 serde_json.workspace = true
+
+[[test]]
+name = "macos_running_changes"
+harness = false

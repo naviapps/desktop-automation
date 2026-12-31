@@ -5,16 +5,23 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct ModifierFlags(pub u16);
 impl ModifierFlags {
+    /// Command on macOS and the Windows key on Windows.
     pub const META: u16 = 1;
+    /// Shift.
     pub const SHIFT: u16 = 2;
+    /// Option on macOS and Alt on Windows.
     pub const ALT: u16 = 4;
+    /// Control.
     pub const CONTROL: u16 = 8;
+    /// The function key.
     pub const FUNCTION: u16 = 16;
 }
 /// A physical US-ANSI key position using a USB HID keyboard usage, not Unicode text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyStroke {
+    /// The USB HID usage of the key.
     pub usage: u16,
+    /// [`ModifierFlags`] bits.
     pub modifiers: u16,
 }
 fn modifier(value: &str) -> Option<u16> {

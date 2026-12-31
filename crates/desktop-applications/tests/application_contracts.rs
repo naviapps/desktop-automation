@@ -1,7 +1,7 @@
 use desktop_applications::{
-    ApplicationEvent, ApplicationEventSelector, ApplicationIdentifier, ApplicationObservation,
-    ApplicationSnapshot, ApplicationState, IdentifierKind, Lifecycle, ProcessIdentity,
-    ValidationError, validate_target,
+    ApplicationEvent, ApplicationIdentifier, ApplicationObservation, ApplicationSnapshot,
+    ApplicationState, EventSelector, IdentifierKind, Lifecycle, ProcessIdentity, ValidationError,
+    validate_target,
 };
 use serde_json::json;
 
@@ -36,7 +36,7 @@ fn owned_observation_matches_portable_events_and_retains_its_baseline_on_rejecti
     let selection = Some((&lifecycles[..], identifier));
     let mut observation = ApplicationObservation::new(
         initial.clone(),
-        Some(ApplicationEventSelector::new(&lifecycles, identifier).unwrap()),
+        Some(EventSelector::new(&lifecycles, identifier).unwrap()),
     );
     let mut baseline = initial.clone();
     for next in [
@@ -87,8 +87,7 @@ fn observation_reports_refreshed_metadata_when_a_retained_process_terminates() {
         value: "com.example.updated".into(),
     };
     let selector =
-        ApplicationEventSelector::new(&[Lifecycle::Terminated], Some(&expected_identifier))
-            .unwrap();
+        EventSelector::new(&[Lifecycle::Terminated], Some(&expected_identifier)).unwrap();
     let mut observation = ApplicationObservation::new(
         ApplicationState {
             applications: vec![initial.clone()],
@@ -167,11 +166,11 @@ fn event_selection_matches_the_requested_lifecycle_and_exact_identifier_namespac
             identifier(kind, decomposed),
             identifier(kind, &format!(" {exact}\n")),
         ];
-        let empty = ApplicationEventSelector::new(&[], Some(&requested)).unwrap();
+        let empty = EventSelector::new(&[], Some(&requested)).unwrap();
         for selected in lifecycles {
             assert!(!empty.matches(selected, Some(&recorded)));
             let filter = [selected];
-            let selector = ApplicationEventSelector::new(&filter, Some(&requested)).unwrap();
+            let selector = EventSelector::new(&filter, Some(&requested)).unwrap();
             for observed in lifecycles {
                 assert_eq!(
                     selector.matches(observed, Some(&recorded)),
@@ -189,8 +188,8 @@ fn event_selection_matches_the_requested_lifecycle_and_exact_identifier_namespac
         }
     }
     let filter = [Lifecycle::Terminated, Lifecycle::Activated];
-    let unrestricted = ApplicationEventSelector::new(&filter, None).unwrap();
-    let empty = ApplicationEventSelector::new(&[], None).unwrap();
+    let unrestricted = EventSelector::new(&filter, None).unwrap();
+    let empty = EventSelector::new(&[], None).unwrap();
     let blank = ApplicationIdentifier {
         kind: IdentifierKind::Bundle,
         value: " ".into(),
@@ -208,7 +207,7 @@ fn event_selection_matches_the_requested_lifecycle_and_exact_identifier_namespac
         assert!(!empty.matches(lifecycle, Some(&blank)));
     }
     assert!(matches!(
-        ApplicationEventSelector::new(&[Lifecycle::Terminated], Some(&blank)),
+        EventSelector::new(&[Lifecycle::Terminated], Some(&blank)),
         Err(ValidationError::InvalidIdentifier)
     ));
 }

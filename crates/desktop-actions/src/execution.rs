@@ -1,24 +1,31 @@
 use std::collections::BTreeMap;
 /// Monotonically allocated execution identity; active identities are never reused.
 pub type ExecutionId = u64;
-/// Terminal delivery chosen exactly once, independently of native task acknowledgement.
+/// ExecutionOutcome delivery chosen exactly once, independently of native task acknowledgement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Terminal {
+pub enum ExecutionOutcome {
+    /// The worker finished in time.
     Completed,
+    /// The host cancelled the action.
     Cancelled,
+    /// The deadline passed.
     TimedOut,
 }
 struct Entry {
     deadline: Option<u64>,
-    terminal: Option<Terminal>,
+    terminal: Option<ExecutionOutcome>,
 }
 impl Entry {
-    fn claim_terminal(&mut self, now: u64, fallback: Option<Terminal>) -> Option<Terminal> {
+    fn claim_terminal(
+        &mut self,
+        now: u64,
+        fallback: Option<ExecutionOutcome>,
+    ) -> Option<ExecutionOutcome> {
         if self.terminal.is_some() {
             return None;
         }
         self.terminal = if self.deadline.is_some_and(|deadline| now >= deadline) {
-            Some(Terminal::TimedOut)
+            Some(ExecutionOutcome::TimedOut)
         } else {
             fallback
         };
@@ -80,11 +87,11 @@ impl ExecutionPool {
     }
     /// Claim cancellation, or timeout when the deadline already elapsed. Capacity
     /// remains held until the actual worker acknowledges completion.
-    pub fn cancel(&mut self, id: ExecutionId, now: u64) -> Option<Terminal> {
+    pub fn cancel(&mut self, id: ExecutionId, now: u64) -> Option<ExecutionOutcome> {
         self.now = self.now.max(now);
         self.active
             .get_mut(&id)?
-            .claim_terminal(self.now, Some(Terminal::Cancelled))
+            .claim_terminal(self.now, Some(ExecutionOutcome::Cancelled))
     }
     /// Observe one timer without trusting its scheduler to fire exactly on time.
     pub fn timeout(&mut self, id: ExecutionId, now: u64) -> bool {
@@ -96,11 +103,11 @@ impl ExecutionPool {
     }
     /// Acknowledge actual worker completion. Deadline arbitration happens here
     /// too: a delayed timer cannot turn late native completion into success.
-    pub fn finish(&mut self, id: ExecutionId, now: u64) -> Option<Terminal> {
+    pub fn finish(&mut self, id: ExecutionId, now: u64) -> Option<ExecutionOutcome> {
         self.now = self.now.max(now);
         self.active
             .remove(&id)?
-            .claim_terminal(self.now, Some(Terminal::Completed))
+            .claim_terminal(self.now, Some(ExecutionOutcome::Completed))
     }
     /// Whether this reservation has not yet delivered a terminal event.
     pub fn is_active(&self, id: ExecutionId) -> bool {
@@ -115,14 +122,14 @@ impl ExecutionPool {
             .collect()
     }
     /// Reject future reservations and claim cancellation for all unfinished deliveries.
-    pub fn close(&mut self, now: u64) -> Vec<(ExecutionId, Terminal)> {
+    pub fn close(&mut self, now: u64) -> Vec<(ExecutionId, ExecutionOutcome)> {
         self.closed = true;
         self.now = self.now.max(now);
         self.active
             .iter_mut()
             .filter_map(|(&id, entry)| {
                 entry
-                    .claim_terminal(self.now, Some(Terminal::Cancelled))
+                    .claim_terminal(self.now, Some(ExecutionOutcome::Cancelled))
                     .map(|terminal| (id, terminal))
             })
             .collect()

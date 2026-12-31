@@ -1,8 +1,20 @@
-//! Application identity and deterministic lifecycle reconciliation.
-//! OS handles, application selection policy and window control are adapter concerns.
+#![doc = include_str!("../README.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![warn(missing_docs)]
+
 mod bundle;
+#[cfg(feature = "native")]
+mod executable;
+#[cfg(all(feature = "native", target_os = "macos"))]
+pub mod macos;
 mod resources;
+#[cfg(all(feature = "native", windows))]
+pub mod windows;
+#[cfg(all(feature = "native", test, not(windows)))]
+mod windows;
 pub use bundle::*;
+#[cfg(feature = "native")]
+pub use executable::{ExecutablePathError, normalize_executable_path, same_executable_path_key};
 pub use resources::*;
 
 use serde::{Deserialize, Serialize};
@@ -14,8 +26,11 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IdentifierKind {
+    /// A macOS bundle identifier.
     Bundle,
+    /// The path of a Windows executable.
     Executable,
+    /// A Windows AppUserModelID.
     AppUserModel,
 }
 
@@ -33,10 +48,13 @@ impl IdentifierKind {
     }
 }
 
+/// An identifier with its kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationIdentifier {
+    /// What the value identifies.
     pub kind: IdentifierKind,
+    /// The identifier as the system reported it.
     pub value: String,
 }
 
@@ -73,11 +91,14 @@ impl ApplicationIdentifier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProcessIdentity {
+    /// The process ID.
     pub process_id: u32,
+    /// When the process started, in a unit of the platform.
     pub start_time: u64,
 }
 
 impl ProcessIdentity {
+    /// Returns the identity if both parts are known.
     pub fn validate(self) -> Result<Self, ValidationError> {
         if self.process_id == 0 {
             Err(ValidationError::InvalidProcessId)
@@ -89,25 +110,39 @@ impl ProcessIdentity {
     }
 }
 
+/// What was recorded about a running application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplicationSnapshot {
+    /// The process.
     pub identity: ProcessIdentity,
+    /// The application's identifier, if the system reported one.
     pub identifier: Option<ApplicationIdentifier>,
+    /// The localized name, if the system reported one.
     pub display_name: Option<String>,
+    /// Whether the application had already quit.
     pub terminated: bool,
 }
 
+/// Why a snapshot or target cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ValidationError {
+    /// An identifier is empty or contains control characters.
     InvalidIdentifier,
+    /// The process ID is zero.
     InvalidProcessId,
+    /// The start time of the process is unknown.
     IdentityUnavailable,
+    /// The process ID now belongs to another process.
     TargetChanged,
+    /// The running application has no identifier to compare.
     IdentifierUnavailable,
+    /// The running application has another identifier.
     IdentifierMismatch,
+    /// The application has quit.
     Terminated,
+    /// A sample lists the same process ID twice.
     DuplicateProcess,
 }
 
@@ -131,8 +166,11 @@ impl std::error::Error for ValidationError {}
 /// The metadata required to recheck a recorded application before an effect.
 #[derive(Debug, Clone, Copy)]
 pub struct ApplicationTarget<'a> {
+    /// The process that was recorded.
     pub identity: ProcessIdentity,
+    /// The identifier that was recorded.
     pub identifier: Option<(IdentifierKind, &'a str)>,
+    /// Whether the application had already quit.
     pub terminated: bool,
 }
 
@@ -187,30 +225,39 @@ pub fn validate_target(
     ApplicationTarget::from(expected).validate_against(actual.into())
 }
 
+/// A change in the life of an application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Lifecycle {
+    /// The application started.
     Launched,
+    /// The application quit.
     Terminated,
+    /// The application became frontmost.
     Activated,
+    /// Another application became frontmost.
     Deactivated,
 }
 
+/// A change to one application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationEvent {
+    /// What changed.
     pub lifecycle: Lifecycle,
+    /// The application.
     pub application: ApplicationSnapshot,
 }
 
 /// Selects lifecycle events using an optional identifier in its OS namespace.
 /// This also matches termination events, whose process may already be gone.
-pub struct ApplicationEventSelector {
+pub struct EventSelector {
     lifecycles: u8,
     identifier: Option<ApplicationIdentifier>,
 }
 
-impl ApplicationEventSelector {
+impl EventSelector {
+    /// Selects the given changes, and only one application if `identifier` is set.
     pub fn new(
         lifecycles: &[Lifecycle],
         identifier: Option<&ApplicationIdentifier>,
@@ -225,6 +272,7 @@ impl ApplicationEventSelector {
         })
     }
 
+    /// Whether an event is selected.
     pub fn matches(
         &self,
         lifecycle: Lifecycle,
@@ -247,7 +295,9 @@ impl ApplicationEventSelector {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplicationState {
+    /// The running applications, each process once.
     pub applications: Vec<ApplicationSnapshot>,
+    /// The frontmost application. It must be one of `applications`.
     pub frontmost: Option<ProcessIdentity>,
 }
 
@@ -332,7 +382,7 @@ impl ApplicationState {
         let current =
             IndexedState::new(next.applications.iter().map(Cow::Borrowed), next.frontmost)?;
         let selector = selection
-            .map(|(lifecycles, identifier)| ApplicationEventSelector::new(lifecycles, identifier))
+            .map(|(lifecycles, identifier)| EventSelector::new(lifecycles, identifier))
             .transpose()?;
         let events = lifecycle_events(&previous, &current, selector.as_ref());
         Ok((
@@ -354,17 +404,19 @@ impl ApplicationState {
 /// sample leaves the baseline intact.
 pub struct ApplicationObservation {
     baseline: Result<IndexedState<'static>, ValidationError>,
-    selector: Option<ApplicationEventSelector>,
+    selector: Option<EventSelector>,
 }
 
 impl ApplicationObservation {
-    pub fn new(baseline: ApplicationState, selector: Option<ApplicationEventSelector>) -> Self {
+    /// Starts from `baseline` and reports the changes that `selector` selects.
+    pub fn new(baseline: ApplicationState, selector: Option<EventSelector>) -> Self {
         Self {
             baseline: IndexedState::try_from(baseline),
             selector,
         }
     }
 
+    /// Compares a new sample with the previous one and returns the changes.
     pub fn advance(
         &mut self,
         current: ApplicationState,
@@ -380,7 +432,7 @@ impl ApplicationObservation {
 fn lifecycle_events(
     previous: &IndexedState<'_>,
     current: &IndexedState<'_>,
-    selector: Option<&ApplicationEventSelector>,
+    selector: Option<&EventSelector>,
 ) -> Vec<ApplicationEvent> {
     let mut events = Vec::new();
     let mut record = |app: &ApplicationSnapshot, lifecycle| {

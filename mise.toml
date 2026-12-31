@@ -1,75 +1,28 @@
-min_version = "2026.10.15"
-
 [settings]
-# Keep pinned tools ahead of system copies inside tasks.
-activate_aggressive = true
 idiomatic_version_file_enable_tools = ["rust"]
 
-[vars]
-dprint_version = "0.67.2"
+[tools]
+dprint = "0.67.2"
 
 [tasks.check]
-description = "Run source and quality checks"
-depends = ["check-source", "check-quality"]
-
-[tasks.check-source]
-description = "Check Rust formatting, lint and tests"
+description = "Check format, lint, tests and documentation"
 run = [
-  "cargo fmt --all -- --check",
-  "cargo fmt --all --manifest-path fixtures/consumers/rust/Cargo.toml -- --check",
-  "cargo fmt --all --manifest-path fixtures/acceptance/actions/windows/Cargo.toml -- --check",
-  "cargo clippy --workspace --all-targets --locked --offline -- -D warnings",
-  "cargo test --workspace --locked --offline",
+  "dprint check",
+  "cargo fmt --all --check",
+  "cargo clippy --locked --workspace --all-targets --all-features --target aarch64-apple-darwin --target x86_64-pc-windows-msvc --target x86_64-unknown-linux-gnu -- -D warnings",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "cargo test --locked --workspace --all-features",
+  "cargo doc --locked --no-deps --all-features",
 ]
-
-[tasks.check-quality]
-description = "Check document and config formatting, unused Rust dependencies and workflow correctness"
-run = [
-  "dprint check --config .dprint.json --config-discovery=false",
-  "cargo-machete",
-  "arbitre --profile=correctness --no-online --shellcheck= --pyflakes=",
-]
-
-[tasks.check-quality.tools]
-arbitre = "3.1.0"
-dprint = "{{ vars.dprint_version }}"
-"github:bnjbvr/cargo-machete" = { version = "0.10.1", platforms.windows-arm64.asset_pattern = "*-x86_64-pc-windows-msvc.tar.gz" }
+env = { RUSTDOCFLAGS = "-D warnings" }
 
 [tasks.format]
-description = "Format Rust sources, documents and configuration"
-tools.dprint = "{{ vars.dprint_version }}"
 run = [
-  "dprint fmt --config .dprint.json --config-discovery=false",
+  "dprint fmt",
   "cargo fmt --all",
-  "cargo fmt --all --manifest-path fixtures/consumers/rust/Cargo.toml",
-  "cargo fmt --all --manifest-path fixtures/acceptance/actions/windows/Cargo.toml",
 ]
 
-[tasks.windows-acceptance]
-description = "Check Windows x64 SDKs and owned acceptance fixtures"
-run = "pwsh -NoProfile -File scripts/check-windows.ps1"
-
-[tasks.check-consumer-graphs]
-description = "Verify independent consumer dependency boundaries"
-run = "sh scripts/check-consumer-graph.sh all"
-
-[tasks.check-package]
-description = "Verify the nine crates.io package archives and builds"
-run = "cargo package --workspace --exclude desktop-applications-macos-acceptance --exclude desktop-applications-windows-acceptance --locked --offline --allow-dirty"
-
 [tasks.check-notices]
-description = "Verify the macOS registry notice supplements"
-tools."cargo:cargo-license-notices" = { version = "0.1.0", locked = true }
-run = "cargo-license-notices check --supplements legal/registry-supplements --package desktop-actions-macos --package desktop-applications-macos --package window-management-macos --target aarch64-apple-darwin --target x86_64-apple-darwin"
-
-[tasks.check-distribution]
-description = "Run independent Cargo consumers and verify registry notices"
-depends = ["check-consumers", "check-notices"]
-
-[tasks.check-consumers]
-description = "Run independent Cargo consumers in each feature mode"
-run = "sh scripts/check-consumer-graph.sh run"
-
-[tasks.clean]
-description = "Remove Cargo build artifacts from target"
-run = "cargo clean --target-dir target"
+description = "Check the license notices of the macOS dependencies"
+tools."cargo:cargo-license-notices" = "0.1.1"
+run = "cargo-license-notices check --package desktop-actions --package desktop-applications --package window-management --features desktop-actions/native,desktop-applications/native,window-management/native --target aarch64-apple-darwin --target x86_64-apple-darwin --supplements legal/registry-supplements"

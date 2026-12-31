@@ -69,15 +69,27 @@ crate::serde_object::object_serde! {
         /// Clamp grid counts, indices and spans to a valid cell region.
         /// A full span keeps the entire normalized, inset extent on that axis.
         Grid {
+            /// The number of columns.
             columns: i64,
+            /// The number of rows.
             rows: i64,
+            /// The first column, starting at zero.
             column: i64,
+            /// The first row, starting at zero.
             row: i64,
+            /// How many columns to cover.
             column_span: i64,
+            /// How many rows to cover.
             row_span: i64,
         },
         /// Center a rectangle using ratios clamped to 0...1.
-        Centered { width_ratio: f64, height_ratio: f64 },
+        /// A window centered in the area.
+        Centered {
+            /// The share of the width to use, from 0 to 1.
+            width_ratio: f64,
+            /// The share of the height to use, from 0 to 1.
+            height_ratio: f64,
+        },
     }
 }
 pub(crate) fn clamp(value: f64, maximum: f64) -> f64 {

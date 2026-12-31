@@ -1,9 +1,9 @@
-use window_management::{SnapshotFilter, SnapshotIdentityMatch};
+use window_management::{FilterMatch, WindowFilter};
 
 #[test]
 fn native_admission_matches_post_query_filtering_with_or_without_an_application_resolver() {
     for mask in 0..64 {
-        let filter = SnapshotFilter {
+        let filter = WindowFilter {
             included_window_identifiers: (mask & 1 != 0).then_some(2).into_iter().collect(),
             excluded_window_identifiers: (mask & 2 != 0).then_some(2).into_iter().collect(),
             included_owner_process_identifiers: (mask & 4 != 0).then_some(-1).into_iter().collect(),
@@ -17,7 +17,7 @@ fn native_admission_matches_post_query_filtering_with_or_without_an_application_
                 .into_iter()
                 .collect(),
         };
-        let numeric = SnapshotFilter {
+        let numeric = WindowFilter {
             included_owner_application_identifiers: Default::default(),
             excluded_owner_application_identifiers: Default::default(),
             ..filter.clone()
@@ -43,12 +43,12 @@ fn native_admission_matches_post_query_filtering_with_or_without_an_application_
 
 #[test]
 fn identity_checks_finish_before_optional_application_metadata() {
-    use SnapshotIdentityMatch::{Excluded, Included, RequiresApplicationIdentifier};
-    let mut filter = SnapshotFilter {
+    use FilterMatch::{Excluded, Included, RequiresApplicationIdentifier};
+    let mut filter = WindowFilter {
         included_owner_process_identifiers: [12].into(),
         included_window_identifiers: [1, 2].into(),
         excluded_window_identifiers: [2].into(),
-        ..SnapshotFilter::default()
+        ..WindowFilter::default()
     };
     assert_eq!(filter.match_identity(1, 12), Included);
     assert_eq!(filter.match_identity(2, 12), Excluded);
@@ -72,9 +72,9 @@ fn identity_checks_finish_before_optional_application_metadata() {
 
 #[test]
 fn filters_intersect_include_sets_and_give_exclusions_precedence() {
-    use SnapshotIdentityMatch::{Excluded, Included, RequiresApplicationIdentifier};
+    use FilterMatch::{Excluded, Included, RequiresApplicationIdentifier};
 
-    let filter: SnapshotFilter = serde_json::from_str(
+    let filter: WindowFilter = serde_json::from_str(
         r#"{
         "includedOwnerApplicationIdentifiers":["example.日本","example.blocked"],
         "includedOwnerProcessIdentifiers":[12,13],"includedWindowIdentifiers":[2,18446744073709551615],
@@ -107,19 +107,19 @@ fn filters_intersect_include_sets_and_give_exclusions_precedence() {
             "{application:?}"
         );
     }
-    let default: SnapshotFilter = serde_json::from_str("{}").unwrap();
-    assert_eq!(default, SnapshotFilter::default());
+    let default: WindowFilter = serde_json::from_str("{}").unwrap();
+    assert_eq!(default, WindowFilter::default());
     assert_eq!(default.match_identity(0, 0), Included);
     assert!(default.includes(0, 0, None));
 }
 
 #[test]
 fn canonical_filter_json_uses_application_identifiers_and_rejects_legacy_fields() {
-    let filter: SnapshotFilter =
+    let filter: WindowFilter =
         serde_json::from_str(r#"{"includedOwnerApplicationIdentifiers":["b","a","a"]}"#).unwrap();
     let bytes = serde_json::to_vec(&filter).unwrap();
     assert_eq!(
-        serde_json::from_slice::<SnapshotFilter>(&bytes).unwrap(),
+        serde_json::from_slice::<WindowFilter>(&bytes).unwrap(),
         filter
     );
     assert!(
@@ -140,7 +140,7 @@ fn canonical_filter_json_uses_application_identifiers_and_rejects_legacy_fields(
         r#"{"includedWindowIdentifiers":[1],"includedWindowIdentifiers":[2]}"#,
     ] {
         assert!(
-            serde_json::from_str::<SnapshotFilter>(value).is_err(),
+            serde_json::from_str::<WindowFilter>(value).is_err(),
             "{value}"
         );
     }
@@ -148,7 +148,7 @@ fn canonical_filter_json_uses_application_identifiers_and_rejects_legacy_fields(
 
 #[test]
 fn numeric_filter_identifiers_keep_the_shared_integer_widths() {
-    let filter: SnapshotFilter = serde_json::from_str(
+    let filter: WindowFilter = serde_json::from_str(
         r#"{"includedOwnerProcessIdentifiers":[111,-9223372036854775808,9223372036854775807],
             "includedWindowIdentifiers":[222,18446744073709551615],
             "excludedOwnerProcessIdentifiers":[4294967407],"excludedWindowIdentifiers":[4294967518]}"#,
@@ -162,20 +162,20 @@ fn numeric_filter_identifiers_keep_the_shared_integer_widths() {
         [4_294_967_407].into()
     );
     assert_eq!(filter.excluded_window_identifiers, [4_294_967_518].into());
-    let process_only = SnapshotFilter {
+    let process_only = WindowFilter {
         included_owner_process_identifiers: filter.excluded_owner_process_identifiers.clone(),
-        ..SnapshotFilter::default()
+        ..WindowFilter::default()
     };
-    let window_only = SnapshotFilter {
+    let window_only = WindowFilter {
         included_window_identifiers: filter.excluded_window_identifiers.clone(),
-        ..SnapshotFilter::default()
+        ..WindowFilter::default()
     };
     assert!(process_only.includes(222, 4_294_967_407, None));
     assert!(window_only.includes(4_294_967_518, 111, None));
     assert!(!process_only.includes(222, 111, None));
     assert!(!window_only.includes(222, 111, None));
     assert_eq!(
-        serde_json::from_slice::<SnapshotFilter>(&serde_json::to_vec(&filter).unwrap()).unwrap(),
+        serde_json::from_slice::<WindowFilter>(&serde_json::to_vec(&filter).unwrap()).unwrap(),
         filter
     );
 }
@@ -184,13 +184,13 @@ fn numeric_filter_identifiers_keep_the_shared_integer_widths() {
 fn application_identifiers_preserve_scalar_spelling_and_presence() {
     let composed = "\u{00e9}";
     let decomposed = "e\u{0301}";
-    let filter: SnapshotFilter = serde_json::from_str(
+    let filter: WindowFilter = serde_json::from_str(
         r#"{"includedOwnerApplicationIdentifiers":["\u00e9","e\u0301","","a\u0000b","\ud83d\udca1"],"excludedOwnerApplicationIdentifiers":["e\u0301"]}"#,
     )
     .unwrap();
     assert_eq!(filter.included_owner_application_identifiers.len(), 5);
     let bytes = serde_json::to_vec(&filter).unwrap();
-    let round_trip: SnapshotFilter = serde_json::from_slice(&bytes).unwrap();
+    let round_trip: WindowFilter = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(round_trip, filter);
     for application in [composed, "", "a\0b", "💡"] {
         assert!(
@@ -206,13 +206,13 @@ fn application_identifiers_preserve_scalar_spelling_and_presence() {
 #[test]
 fn optional_application_identifier_is_matched_exactly_for_each_policy() {
     for application in ["", "com.example.allowed", "日本語😀", "owner\0window"] {
-        let include = SnapshotFilter {
+        let include = WindowFilter {
             included_owner_application_identifiers: [application.to_owned()].into(),
-            ..SnapshotFilter::default()
+            ..WindowFilter::default()
         };
-        let exclude = SnapshotFilter {
+        let exclude = WindowFilter {
             excluded_owner_application_identifiers: [application.to_owned()].into(),
-            ..SnapshotFilter::default()
+            ..WindowFilter::default()
         };
         let other = format!("{application}other");
         for (candidate, exact) in [
@@ -242,6 +242,6 @@ fn malformed_identifier_unicode_is_rejected() {
         b"{\"includedOwnerApplicationIdentifiers\":[\"\xed\xa0\x80\"]}".as_slice(),
         b"{\"includedOwnerApplicationIdentifiers\":[\"\xff\"]}".as_slice(),
     ] {
-        assert!(serde_json::from_slice::<SnapshotFilter>(json).is_err());
+        assert!(serde_json::from_slice::<WindowFilter>(json).is_err());
     }
 }

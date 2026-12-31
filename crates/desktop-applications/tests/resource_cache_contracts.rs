@@ -1,9 +1,7 @@
-use desktop_applications::{
-    ApplicationResourceCache, ApplicationResourceIdentity, IdentifierKind, ResourceCacheError,
-};
+use desktop_applications::{IdentifierKind, ResourceCache, ResourceCacheError, ResourceIdentity};
 
-fn resource() -> ApplicationResourceIdentity<'static> {
-    ApplicationResourceIdentity {
+fn resource() -> ResourceIdentity<'static> {
+    ResourceIdentity {
         identifier: (IdentifierKind::Bundle, "com.example.é"),
         location: "/Sélection.app",
         revision: "révision",
@@ -13,7 +11,7 @@ fn resource() -> ApplicationResourceIdentity<'static> {
 
 #[test]
 fn a_missing_value_is_retried_and_retired_generations_cannot_be_admitted() {
-    let mut cache = ApplicationResourceCache::default();
+    let mut cache = ResourceCache::default();
     let resource = resource();
     let missed = cache.resolve(resource).unwrap().generation;
     let retry = cache.resolve(resource).unwrap();
@@ -37,21 +35,21 @@ fn a_missing_value_is_retried_and_retired_generations_cannot_be_admitted() {
 
 #[test]
 fn cache_keys_use_exact_spelling_for_every_identity_component() {
-    let mut cache = ApplicationResourceCache::default();
+    let mut cache = ResourceCache::default();
     let original = resource();
-    let identifier = ApplicationResourceIdentity {
+    let identifier = ResourceIdentity {
         identifier: (IdentifierKind::Bundle, "com.example.e\u{301}"),
         ..original
     };
-    let location = ApplicationResourceIdentity {
+    let location = ResourceIdentity {
         location: "/Se\u{301}lection.app",
         ..original
     };
-    let variant = ApplicationResourceIdentity {
+    let variant = ResourceIdentity {
         variant: "name:franc\u{327}ais",
         ..original
     };
-    let revision = ApplicationResourceIdentity {
+    let revision = ResourceIdentity {
         revision: "re\u{301}vision",
         ..original
     };
@@ -80,21 +78,21 @@ fn cache_keys_use_exact_spelling_for_every_identity_component() {
 
 #[test]
 fn rejected_keys_and_identifier_filters_leave_ready_generations_current() {
-    let mut cache = ApplicationResourceCache::default();
+    let mut cache = ResourceCache::default();
     let resource = resource();
     let initial = cache.resolve(resource).unwrap().generation;
     assert_eq!(cache.admit(initial, initial), Ok(None));
 
     for invalid in [
-        ApplicationResourceIdentity {
+        ResourceIdentity {
             location: "",
             ..resource
         },
-        ApplicationResourceIdentity {
+        ResourceIdentity {
             revision: "",
             ..resource
         },
-        ApplicationResourceIdentity {
+        ResourceIdentity {
             variant: "",
             ..resource
         },
@@ -108,7 +106,7 @@ fn rejected_keys_and_identifier_filters_leave_ready_generations_current() {
     for invalid in [" \n", "com.example\0.app"] {
         let identifier = (IdentifierKind::Bundle, invalid);
         assert_eq!(
-            cache.resolve(ApplicationResourceIdentity {
+            cache.resolve(ResourceIdentity {
                 identifier,
                 ..resource
             }),

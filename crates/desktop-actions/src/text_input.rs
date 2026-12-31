@@ -4,15 +4,23 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Why a draft cannot be confirmed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextInputIssue {
+    /// The text cannot be used as this input.
     InvalidInput,
+    /// The action is not available on the platform.
     UnsupportedPlatform,
+    /// The text is not an absolute URL.
     InvalidUrl,
+    /// The text is not a key combination that the platform supports.
     InvalidKeyboardShortcut,
+    /// The folder does not exist or cannot be opened.
     DirectoryUnavailable,
+    /// No shortcut has this name.
     ShortcutNotFound,
+    /// Several shortcuts differ from this name only by case.
     AmbiguousShortcut,
 }
 
@@ -20,9 +28,13 @@ pub enum TextInputIssue {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextInputEvaluation {
+    /// The draft without surrounding whitespace.
     pub normalized_value: String,
+    /// The text to store if the user confirms. It can correct the case of a shortcut name.
     pub confirmed_value: String,
+    /// The problem, if there is one.
     pub issue: Option<TextInputIssue>,
+    /// Whether the draft can be confirmed.
     pub can_confirm: bool,
 }
 

@@ -47,7 +47,11 @@ fn point_index_is_a_position_in_stable_order_not_the_input_index() {
     }
     assert_eq!(index_containing_point(&[], 0.0, 0.0), None);
     assert_eq!(
-        select_display(&[right, left], DisplayQuery::Point(100.0, 10.0), false),
+        select_display(
+            &[right, left],
+            DisplayQuery::Point(100.0, 10.0),
+            DisplayFallback::None
+        ),
         Some(0)
     );
     let identical_frame = Display {
@@ -57,7 +61,11 @@ fn point_index_is_a_position_in_stable_order_not_the_input_index() {
     let overlapping = [right, identical_frame];
     assert_eq!(index_containing_point(&overlapping, 100.0, 10.0), Some(0));
     assert_eq!(
-        select_display(&overlapping, DisplayQuery::Point(100.0, 10.0), false),
+        select_display(
+            &overlapping,
+            DisplayQuery::Point(100.0, 10.0),
+            DisplayFallback::None
+        ),
         Some(1)
     );
 }
@@ -71,14 +79,18 @@ fn point_queries_and_zero_size_windows_keep_positive_fractional_display_extents(
         assert!(frame.contains(point.0, point.1));
         let displays = [display(frame, 1)];
         assert_eq!(
-            select_display(&displays, DisplayQuery::Point(point.0, point.1), false),
+            select_display(
+                &displays,
+                DisplayQuery::Point(point.0, point.1),
+                DisplayFallback::None
+            ),
             Some(0)
         );
         assert_eq!(
             select_display(
                 &displays,
                 DisplayQuery::ContainingWindow(rect(point.0, point.1, 0.0, 0.0)),
-                false,
+                DisplayFallback::None,
             ),
             Some(0)
         );
@@ -112,7 +124,10 @@ fn points_and_overlap_before_maximum_edges() {
             DisplayQuery::ContainingWindow(rect(x, y, 0.0, 0.0)),
             DisplayQuery::ContainingWindow(window),
         ] {
-            assert_eq!(select_display(&displays, query, false), Some(0));
+            assert_eq!(
+                select_display(&displays, query, DisplayFallback::None),
+                Some(0)
+            );
         }
     }
 }
@@ -124,23 +139,27 @@ fn placement_and_movement_resolve_a_window_whose_center_is_in_a_display_gap() {
     let window = rect(-250.0, -50.0, 450.0, 100.0);
     let displays = [right, left];
     assert_eq!(
-        select_display(&displays, DisplayQuery::ContainingWindow(window), false),
+        select_display(
+            &displays,
+            DisplayQuery::ContainingWindow(window),
+            DisplayFallback::None
+        ),
         Some(0)
     );
     assert_eq!(
-        placement_frame(FILL_CONTAINING, window, &displays, false),
+        placement_frame(FILL_CONTAINING, window, &displays, DisplayFallback::None),
         Some(right.frame)
     );
     for direction in [CycleDirection::Next, CycleDirection::Previous] {
         assert_eq!(
-            movement_frame(
+            move_frame(
                 MoveRequest {
                     direction,
                     preserves_relative_position: false
                 },
                 window,
                 &displays,
-                false,
+                DisplayFallback::None,
             ),
             Some(rect(-400.0, 0.0, 200.0, 100.0))
         );
@@ -156,7 +175,7 @@ fn greatest_overlap_wins_even_when_another_display_contains_the_center() {
         select_display(
             &[right, left],
             DisplayQuery::ContainingWindow(window),
-            false
+            DisplayFallback::None
         ),
         Some(1)
     );
@@ -170,7 +189,7 @@ fn equal_overlaps_prefer_center_containment_then_stable_display_order() {
         select_display(
             &[left, right],
             DisplayQuery::ContainingWindow(rect(-50.0, 0.0, 100.0, 100.0)),
-            false
+            DisplayFallback::None
         ),
         Some(1)
     );
@@ -181,7 +200,7 @@ fn equal_overlaps_prefer_center_containment_then_stable_display_order() {
         select_display(
             &[right, left],
             DisplayQuery::ContainingWindow(window),
-            false
+            DisplayFallback::None
         ),
         Some(1)
     );
@@ -189,7 +208,7 @@ fn equal_overlaps_prefer_center_containment_then_stable_display_order() {
         select_display(
             &[left, right],
             DisplayQuery::ContainingWindow(window),
-            false
+            DisplayFallback::None
         ),
         Some(0)
     );
@@ -208,15 +227,19 @@ fn positive_subpixel_windows_at_nonzero_origins_keep_their_overlap() {
         for size in [0.125, 0.25] {
             let window = rect(origin, origin, size, size);
             assert_eq!(
-                select_display(&displays, DisplayQuery::ContainingWindow(window), false),
+                select_display(
+                    &displays,
+                    DisplayQuery::ContainingWindow(window),
+                    DisplayFallback::None
+                ),
                 Some(1)
             );
             assert_eq!(
-                placement_frame(FILL_CONTAINING, window, &displays, false),
+                placement_frame(FILL_CONTAINING, window, &displays, DisplayFallback::None),
                 Some(current.frame)
             );
             assert_eq!(
-                movement_frame(movement, window, &displays, false),
+                move_frame(movement, window, &displays, DisplayFallback::None),
                 Some(rect(300.0 - size / 2.0, -size / 2.0, size, size))
             );
         }
@@ -232,7 +255,11 @@ fn adjacent_edges_require_positive_overlap_on_each_axis() {
             for size in [0.75, 1.0, 1.25] {
                 let window = orient(rect(origin, 0.0, size, 1.0), transpose);
                 assert_eq!(
-                    select_display(&displays, DisplayQuery::ContainingWindow(window), false),
+                    select_display(
+                        &displays,
+                        DisplayQuery::ContainingWindow(window),
+                        DisplayFallback::None
+                    ),
                     (size > 1.0).then_some(0)
                 );
             }
@@ -249,7 +276,7 @@ fn degenerate_windows_keep_point_semantics_and_empty_displays_do_not_overlap() {
             select_display(
                 &[empty, right],
                 DisplayQuery::ContainingWindow(window),
-                false
+                DisplayFallback::None
             ),
             Some(1)
         );
@@ -258,7 +285,7 @@ fn degenerate_windows_keep_point_semantics_and_empty_displays_do_not_overlap() {
         select_display(
             &[empty, right],
             DisplayQuery::ContainingWindow(rect(-100.0, 0.0, 100.0, 10.0)),
-            false
+            DisplayFallback::None
         ),
         None
     );
@@ -273,17 +300,29 @@ fn removed_displays_and_non_overlapping_windows_still_require_explicit_fallback(
         DisplayQuery::ContainingWindow(window),
         DisplayQuery::Identifier(2),
     ] {
-        assert_eq!(select_display(&displays, query, false), None);
-        assert_eq!(select_display(&displays, query, true), Some(0));
-        assert_eq!(select_display(&[], query, true), None);
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::None),
+            None
+        );
+        assert_eq!(
+            select_display(&displays, query, DisplayFallback::FirstDisplay),
+            Some(0)
+        );
+        assert_eq!(
+            select_display(&[], query, DisplayFallback::FirstDisplay),
+            None
+        );
     }
     let movement = MoveRequest {
         direction: CycleDirection::Next,
         preserves_relative_position: false,
     };
-    assert_eq!(movement_frame(movement, window, &displays, false), None);
     assert_eq!(
-        movement_frame(movement, window, &displays, true),
+        move_frame(movement, window, &displays, DisplayFallback::None),
+        None
+    );
+    assert_eq!(
+        move_frame(movement, window, &displays, DisplayFallback::FirstDisplay),
         Some(rect(-350.0, 0.0, 100.0, 100.0))
     );
 }
@@ -297,7 +336,7 @@ fn reversed_dimensions_use_the_same_normalized_overlap() {
         select_display(
             &[right, left],
             DisplayQuery::ContainingWindow(window),
-            false
+            DisplayFallback::None
         ),
         Some(0)
     );

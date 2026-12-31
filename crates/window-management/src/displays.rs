@@ -13,15 +13,28 @@ pub struct Display {
     /// Whether this is the primary display.
     pub is_main: bool,
 }
+/// What to do when the requested display does not exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayFallback {
+    /// Report the missing display.
+    #[default]
+    None,
+    /// Use the first display in [`ordered_indices`].
+    FirstDisplay,
+}
 /// Native-independent display selection request.
 #[derive(Debug, Clone, Copy)]
 pub enum DisplayQuery {
+    /// The display marked as main.
     Main,
     /// Greatest positive overlap with the window. Equal areas prefer center containment,
     /// then stable display order. Zero-sized windows use center containment alone.
     ContainingWindow(Rect),
+    /// The display that contains a point.
     Point(f64, f64),
+    /// The display with an identifier.
     Identifier(u64),
+    /// A display by its position in [`ordered_indices`], starting at zero.
     OrderedIndex(i64),
 }
 
@@ -111,7 +124,11 @@ pub(crate) fn adjacent_display(displays: &[Display], current: usize, previous: b
 }
 
 /// Return an index into the original slice. Fallback selects the first ordered display only when requested.
-pub fn select_display(displays: &[Display], target: DisplayQuery, fallback: bool) -> Option<usize> {
+pub fn select_display(
+    displays: &[Display],
+    target: DisplayQuery,
+    fallback: DisplayFallback,
+) -> Option<usize> {
     let selected = match target {
         DisplayQuery::Main => first_matching(displays, |d| d.is_main),
         DisplayQuery::ContainingWindow(rect) => containing_window(displays, rect),
@@ -128,7 +145,7 @@ pub fn select_display(displays: &[Display], target: DisplayQuery, fallback: bool
                 *selected
             }),
     };
-    if selected.is_none() && fallback {
+    if selected.is_none() && fallback == DisplayFallback::FirstDisplay {
         return first_matching(displays, |_| true);
     }
     selected

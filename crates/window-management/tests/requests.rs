@@ -56,8 +56,13 @@ fn rounded_grid_placements_share_edges_at_positive_and_negative_origins() {
                     area: DisplayArea::Visible,
                     inset,
                 };
-                let frame =
-                    placement_frame_rounding_grid_edges(request, area, &displays, false).unwrap();
+                let frame = placement_frame_rounding_grid_edges(
+                    request,
+                    area,
+                    &displays,
+                    DisplayFallback::None,
+                )
+                .unwrap();
                 assert_eq!(
                     frame,
                     Rect {
@@ -99,7 +104,9 @@ fn rounded_grid_can_collapse_subpixel_cells() {
         area: DisplayArea::Visible,
         inset: 0.5,
     };
-    let frame = placement_frame_rounding_grid_edges(request, area, &displays, false).unwrap();
+    let frame =
+        placement_frame_rounding_grid_edges(request, area, &displays, DisplayFallback::None)
+            .unwrap();
     assert_eq!(
         frame,
         Rect {
@@ -383,7 +390,7 @@ fn complete_resolution_preserves_order_usable_areas_and_explicit_missing_targets
         inset: 10.0,
     };
     assert_eq!(
-        placement_frame(request, window, &displays, false),
+        placement_frame(request, window, &displays, DisplayFallback::None),
         Some(Rect {
             x: 210.0,
             y: 30.0,
@@ -397,9 +404,12 @@ fn complete_resolution_preserves_order_usable_areas_and_explicit_missing_targets
         },
         ..request
     };
-    assert_eq!(placement_frame(missing, window, &displays, false), None);
     assert_eq!(
-        placement_frame(missing, window, &displays, true),
+        placement_frame(missing, window, &displays, DisplayFallback::None),
+        None
+    );
+    assert_eq!(
+        placement_frame(missing, window, &displays, DisplayFallback::FirstDisplay),
         Some(Rect {
             x: 10.0,
             y: 10.0,
@@ -413,7 +423,7 @@ fn complete_resolution_preserves_order_usable_areas_and_explicit_missing_targets
         ..request
     };
     assert_eq!(
-        placement_frame(unnormalized, window, &displays, false),
+        placement_frame(unnormalized, window, &displays, DisplayFallback::None),
         Some(displays[1].visible_frame)
     );
     let movement = MoveRequest {
@@ -421,7 +431,7 @@ fn complete_resolution_preserves_order_usable_areas_and_explicit_missing_targets
         preserves_relative_position: true,
     };
     assert_eq!(
-        movement_frame(movement, window, &displays, false),
+        move_frame(movement, window, &displays, DisplayFallback::None),
         Some(Rect {
             x: 300.0,
             y: 70.0,
@@ -430,10 +440,19 @@ fn complete_resolution_preserves_order_usable_areas_and_explicit_missing_targets
         })
     );
     let outside = Rect { x: 900.0, ..window };
-    assert_eq!(movement_frame(movement, outside, &displays, false), None);
-    assert!(movement_frame(movement, outside, &displays, true).is_some());
-    assert_eq!(movement_frame(movement, window, &[], true), None);
-    assert_eq!(placement_frame(request, window, &[], true), None);
+    assert_eq!(
+        move_frame(movement, outside, &displays, DisplayFallback::None),
+        None
+    );
+    assert!(move_frame(movement, outside, &displays, DisplayFallback::FirstDisplay).is_some());
+    assert_eq!(
+        move_frame(movement, window, &[], DisplayFallback::FirstDisplay),
+        None
+    );
+    assert_eq!(
+        placement_frame(request, window, &[], DisplayFallback::FirstDisplay),
+        None
+    );
 }
 
 #[test]
@@ -471,16 +490,25 @@ fn movement_on_the_only_display_leaves_the_frame_unchanged() {
                 direction,
                 preserves_relative_position,
             };
-            for fallback in [false, true] {
+            for fallback in [DisplayFallback::None, DisplayFallback::FirstDisplay] {
                 assert_eq!(
-                    movement_frame(request, overhanging, &[display], fallback),
+                    move_frame(request, overhanging, &[display], fallback),
                     Some(overhanging)
                 );
-                let plan = movement_plan(request, overhanging, &[display], fallback).unwrap();
+                let plan = move_plan(request, overhanging, &[display], fallback).unwrap();
                 assert_eq!(plan.frame_to_write(overhanging), None);
             }
-            assert_eq!(movement_plan(request, offscreen, &[display], false), None);
-            let plan = movement_plan(request, offscreen, &[display], true).unwrap();
+            assert_eq!(
+                move_plan(request, offscreen, &[display], DisplayFallback::None),
+                None
+            );
+            let plan = move_plan(
+                request,
+                offscreen,
+                &[display],
+                DisplayFallback::FirstDisplay,
+            )
+            .unwrap();
             assert_eq!(
                 plan.frame_to_write(offscreen),
                 Some(Rect { x, y, ..offscreen })
@@ -513,7 +541,7 @@ fn movement_decision_keeps_raw_and_normalized_comparison_and_mirrored_writes() {
         direction: CycleDirection::Next,
         preserves_relative_position: true,
     };
-    let single = movement_plan(request, raw, &[display], false).unwrap();
+    let single = move_plan(request, raw, &[display], DisplayFallback::None).unwrap();
     assert_eq!(single.frame, expected);
     assert_eq!(single.frame_to_write(expected), None);
     assert_eq!(single.frame_to_write(raw), Some(expected));
@@ -523,7 +551,10 @@ fn movement_decision_keeps_raw_and_normalized_comparison_and_mirrored_writes() {
         is_main: false,
         ..display
     };
-    let multiple = movement_plan(request, raw, &[display, mirrored], false).unwrap();
+    let multiple = move_plan(request, raw, &[display, mirrored], DisplayFallback::None).unwrap();
     assert_eq!(multiple.frame_to_write(expected), Some(expected));
-    assert_eq!(movement_plan(request, raw, &[], true), None);
+    assert_eq!(
+        move_plan(request, raw, &[], DisplayFallback::FirstDisplay),
+        None
+    );
 }

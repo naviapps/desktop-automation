@@ -1,0 +1,29 @@
+[package]
+name = "desktop-applications-windows-acceptance"
+version.workspace = true
+autobins = false
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[[bin]]
+name = "desktop-applications-windows-host"
+path = "src/bin/host/main.rs"
+
+[[bin]]
+name = "desktop-applications-windows-target"
+path = "src/bin/target/main.rs"
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+desktop-applications = { workspace = true, features = ["native"] }
+serde_json.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true

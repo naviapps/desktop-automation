@@ -1,7 +1,7 @@
 {
   "lineWidth": 100,
   "excludes": [
-    "legal/registry-supplements/originals/**"
+    "legal/registry-supplements/upstream/**"
   ],
   "plugins": [
     "npm:@dprint/json@0.28.3",

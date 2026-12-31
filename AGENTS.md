@@ -1,19 +1,21 @@
-# SDK development
+# Desktop Automation
 
-Work on `main` and commit related changes together after verification. Preserve
-published commits, consumer pins and unfinished work. Use Git commit revisions
-for SDK development. Create version tags or releases only on request.
+Follow the public contracts in the crate READMEs and in the doc comments.
 
-Keep shared values, codecs and deterministic policy in the portable Rust
-crates. Keep native resources and effects in the platform adapters. Hosts own
-product policy, permission prompts, persistence and UI. Keep the public crate
-names independently installable from the workspace's Git revision.
+Portable modules hold values, codecs and deterministic policy, and compile without `native`. The
+`macos` and `windows` modules hold native resources and effects. Applications own product policy,
+permission prompts, storage and UI. Never ask for a permission in these crates.
 
-Read the [README](README.md) and the relevant SDK guide before changing a
-public contract. Use English for maintained documentation, comments and commits.
-Keep public CI independent of private dependency credentials.
+Installed applications hold saved requests. Keep the identifiers in
+[catalog.json](crates/desktop-actions/src/catalog.json), the envelope version and the field names,
+such as `screen` in a placement request.
 
-Run `mise run check` and the relevant [installed consumer plan](docs/DEVELOPMENT.md#independent-rust-consumers).
-Exercise native effects only in owned, isolated fixtures. Keep user data and
-existing VM, security and sharing settings intact. Report native execution
-separately from builds and tests.
+Report an accepted request as accepted, not as finished. Check the identity of a process or window
+again before each effect.
+
+Use `mise run check`. It lints the code of every platform but tests only the current one. Report which
+platforms you ran. Run the programs in [acceptance](acceptance) and the probes in `examples` only in
+an isolated desktop that you own, never on a desktop in use.
+
+Use Git revisions during development. Create version tags and releases only when asked.
+Write maintained code, comments and documentation in English.

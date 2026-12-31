@@ -334,7 +334,7 @@ fn unsupported_windows_shortcut_rejects_the_whole_custom_plan() {
     assert!(run.next_step().unwrap().is_none());
     let error = serde_json::json!({
         "status":"failure",
-        "error":{"code":"unsupported-action","diagnosticMessage":"ActionRequest is unsupported on Windows"}
+        "error":{"code":"unsupported-action","diagnosticMessage":"Action is unsupported on Windows"}
     });
     assert_eq!(
         serde_json::to_value(run.report().unwrap()).unwrap(),

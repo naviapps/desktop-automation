@@ -1,18 +1,6 @@
 [workspace]
-members = [
-  "crates/desktop-actions",
-  "crates/desktop-actions-macos",
-  "crates/desktop-actions-windows",
-  "crates/desktop-applications",
-  "crates/desktop-applications-macos",
-  "crates/desktop-applications-windows",
-  "crates/window-management",
-  "crates/window-management-macos",
-  "crates/window-management-windows",
-  "fixtures/acceptance/applications/macos",
-  "fixtures/acceptance/applications/windows",
-]
-exclude = ["fixtures/acceptance/actions/windows", "fixtures/consumers/rust"]
+members = ["acceptance/*", "crates/*"]
+default-members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
@@ -20,23 +8,25 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/naviapps/desktop-automation"
-rust-version = "1.99.1"
+rust-version = "1.89"
 
 [workspace.dependencies]
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }
 desktop-actions = { version = "0.1.0", path = "crates/desktop-actions" }
 desktop-applications = { version = "0.1.0", path = "crates/desktop-applications" }
-desktop-applications-macos = { version = "0.1.0", path = "crates/desktop-applications-macos" }
-desktop-applications-windows = { version = "0.1.0", path = "crates/desktop-applications-windows" }
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std"] }
 libc = "0.2"
+nix = { version = "0.32", default-features = false }
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-application-services = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 window-management = { version = "0.1.0", path = "crates/window-management" }
-window-management-macos = { version = "0.1.0", path = "crates/window-management-macos" }
-window-management-windows = { version = "0.1.0", path = "crates/window-management-windows" }
+windows = "0.101.0"
 windows-sys = "0.101.0"
 
 [profile.release]

@@ -5,6 +5,7 @@ use serde_json::value::RawValue;
 use std::borrow::Borrow;
 use window_management::{MoveRequest, PlacementRequest};
 
+/// Version written by [`ActionRequest::encode_envelope`].
 pub const ENVELOPE_VERSION: i64 = 1;
 
 crate::serde_object::object_serde! {
@@ -19,8 +20,11 @@ crate::serde_object::object_serde! {
     /// the action's storage form carries only the value because its kind already determines shape.
     #[derive(Debug, Clone, PartialEq, Serialize)]
     pub enum ActionInput {
+        /// Text, such as a URL, path, application, shortcut name or key combination.
         String(String),
+        /// Where to place the focused window.
         WindowPlacement(PlacementRequest),
+        /// How to move the focused window to another display.
         WindowMove(MoveRequest),
     }
 }
@@ -32,6 +36,7 @@ impl ActionInput {
             .normalized()
     }
 
+    /// The shape of this input.
     pub fn shape(&self) -> InputShape {
         match self {
             Self::String(_) => InputShape::String,
@@ -49,6 +54,7 @@ impl ActionInput {
         Ok(trimmed)
     }
 
+    /// Trims text and normalizes window values. Empty text is an error.
     pub fn normalized(self) -> Result<Self, CodecError> {
         match self {
             Self::String(value) => Self::normalize_owned_text(value).map(Self::String),
@@ -75,24 +81,26 @@ pub struct ActionRequest {
     input: Option<ActionInput>,
 }
 impl ActionRequest {
+    /// Creates a request. The input must have the shape that `kind` declares.
     pub fn new(kind: ActionKind, input: Option<ActionInput>) -> Result<Self, CodecError> {
         let shape = kind.descriptor().input_descriptor.shape;
         if input.as_ref().map_or(InputShape::None, ActionInput::shape) != shape {
-            return Err(CodecError::invalid(
-                "ActionRequest input does not match its kind.",
-            ));
+            return Err(CodecError::invalid("The input does not match the action."));
         }
         Ok(Self {
             kind,
             input: input.map(ActionInput::normalized).transpose()?,
         })
     }
+    /// The action to run.
     pub fn kind(&self) -> ActionKind {
         self.kind
     }
+    /// The normalized input, if the action takes one.
     pub fn input(&self) -> Option<&ActionInput> {
         self.input.as_ref()
     }
+    /// Reads a request from JSON without a version envelope.
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
         let raw: RawAction<&RawValue> =
             crate::serde_object::from_slice(data).map_err(CodecError::json)?;
@@ -127,9 +135,11 @@ impl ActionRequest {
             input: input.map(ActionInput::normalized).transpose()?,
         })
     }
+    /// Writes the request as JSON without a version envelope.
     pub fn encode(&self) -> Vec<u8> {
         serde_json::to_vec(self).expect("finite normalized action")
     }
+    /// Reads a request from a versioned JSON envelope.
     pub fn decode_envelope(data: &[u8]) -> Result<Self, CodecError> {
         let raw: RawEnvelope<'_> =
             crate::serde_object::from_slice(data).map_err(CodecError::json)?;
@@ -145,6 +155,7 @@ impl ActionRequest {
             None => Err(CodecError::invalid("Missing action.")),
         }
     }
+    /// Writes the request as a versioned JSON envelope, the form to store.
     pub fn encode_envelope(&self) -> Vec<u8> {
         #[derive(Serialize)]
         struct Envelope<'a> {
@@ -197,16 +208,24 @@ struct RawEnvelope<'a> {
     action: Option<&'a RawValue>,
 }
 
+/// Why a request could not be read or created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodecErrorCode {
+    /// The data is malformed or the input does not fit the action.
     InvalidData,
+    /// The envelope version is not [`ENVELOPE_VERSION`].
     UnsupportedVersion,
+    /// The action identifier is not in the catalog.
     UnknownAction,
 }
+/// A failure to read or create a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodecError {
+    /// The category of the failure.
     pub code: CodecErrorCode,
+    /// The unsupported version, for [`CodecErrorCode::UnsupportedVersion`].
     pub version: Option<i64>,
+    /// A diagnostic message in English.
     pub message: String,
 }
 impl CodecError {
