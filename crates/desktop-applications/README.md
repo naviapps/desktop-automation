@@ -77,8 +77,8 @@ println!("{:?}", resources.display_name("com.apple.TextEdit"));
 | Activate, hide or quit an application | `control_application`                                                    |
 
 An `OpeningTarget` is a bundle, a registered bundle identifier, or text from the user: a name, a path
-or an identifier. `OpeningRequest` reports the first of completion and cancellation, exactly once.
-AppKit can still open an application after you cancel.
+or an identifier. `OpeningRequest` reports one result: AppKit finished or you cancelled, whichever
+comes first. AppKit can still open an application after you cancel.
 
 A request succeeds when AppKit accepts it. The application can take time to react or refuse to quit.
 
@@ -111,15 +111,9 @@ fn watch() -> Result<(), Error> {
 `normalize_executable_path` and `same_executable_path_key` in the crate root compare executable paths.
 They also work on other systems, without looking at the files.
 
-A listed application has at least one visible window, so it can appear without a new process.
-`terminate` asks each window to close, unless you force it. Windows can refuse to activate an
-application while the user works in another one.
-
-## Caching your own resources
-
-`ResourceCache` is the cache behind `ApplicationResources`. A resource has an identifier, a location,
-a revision and a variant. `resolve` returns a generation. If the resource changes while you load it,
-`admit` rejects the outdated value.
+Only applications with a visible window are listed, so one that was already running can be reported as
+launched when it shows a window. `terminate` asks each window to close, unless you force it. Windows
+can refuse to activate an application while the user works in another one.
 
 ## License
 

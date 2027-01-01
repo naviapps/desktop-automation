@@ -17,13 +17,9 @@ Accessibility permission, which your application requests. The
 
 ## Development
 
-Before opening a pull request, run `mise run check` with [mise](https://mise.jdx.dev/). The tests use
-no permission and leave the desktop alone. Programs that do control a real desktop are in
-[acceptance](acceptance), for use in a virtual machine.
-
-For a release, update the version in `Cargo.toml` and `Cargo.lock`. Commit to `main` and push a
-matching tag such as `v0.2.0`. The Release workflow runs the checks, publishes the crates to crates.io
-with Trusted Publishing and creates the GitHub release. Run it manually to check authentication only.
+Run `mise run check` with [mise](https://mise.jdx.dev/). The tests use no permission and leave the
+desktop alone. Programs that do control a real desktop are in [acceptance](acceptance), for use in a
+virtual machine.
 
 ## License
 

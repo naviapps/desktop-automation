@@ -118,7 +118,8 @@ your closure just before the change, so you can stop it.
 ## Saved requests
 
 `PlacementRequest`, `MoveRequest` and `WindowFilter` implement Serde. Unknown fields, duplicate fields
-and nulls are errors. Enable `float_roundtrip` in `serde_json` to keep the exact coordinates of a point.
+and nulls are errors. Enable `float_roundtrip` in `serde_json` to keep the exact coordinates of a
+`DisplayTarget::Point`.
 
 ## License
 
