@@ -3,8 +3,8 @@
 Validate, save and run desktop actions on macOS and Windows, such as pressing a shortcut, opening a
 URL, launching an application or placing a window.
 
-- **One catalog.** 39 actions with stable identifiers, input forms, examples and hints for
-  confirmation. Build a picker from it, or pass it to an automation tool.
+- **One catalog.** 39 actions, each with a stable identifier, the input it takes, examples and
+  whether it is destructive. Build a picker from it, or pass it to an automation tool.
 - **Checked before it runs.** A plan shows the steps, permissions and problems of an action without
   touching the desktop.
 - **Your rules.** The crate never asks for a permission or decides on its own to act. Your
