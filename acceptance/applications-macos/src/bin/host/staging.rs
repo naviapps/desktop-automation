@@ -60,7 +60,7 @@ impl Stage {
     <key>CFBundleDisplayName</key><string>Desktop Applications Acceptance Display Name</string>
     <key>CFBundleName</key><string>{TARGET_NAME}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
 </dict>
 </plist>
 "#,

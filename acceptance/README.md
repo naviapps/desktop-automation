@@ -27,4 +27,4 @@ removes it afterwards. The Windows programs need the `x86_64-pc-windows-msvc` ta
 - `macos_system_events_probe` needs a machine where System Events has not run yet. Pass `--owned-lease
   <UUID> --lease-marker <FILE> --source-selection <FILE>`, where the marker contains `{"lease":"<UUID>"}`.
 
-Test macOS 26 as well as newer versions. Note the commit, the system version and the output of each run.
+Test macOS 15 and 26 as well as newer versions. Note the commit, the system version and the output of each run.
