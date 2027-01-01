@@ -4,7 +4,7 @@
     "legal/registry-supplements/upstream/**"
   ],
   "plugins": [
-    "npm:@dprint/json@0.28.3",
+    "npm:@dprint/json@0.28.4",
     "npm:@dprint/markdown@0.31.1",
     "npm:@dprint/toml@0.11.3",
     "npm:dprint-plugin-yaml@0.6.0"
