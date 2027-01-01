@@ -49,6 +49,8 @@ assert_eq!(events[0].lifecycle, Lifecycle::Launched);
 
 ## macOS
 
+Needs macOS 12 or later.
+
 ```rust,ignore
 use desktop_applications::macos::{
     ApplicationResources, MainThreadMarker, NSApplicationActivationPolicy, NSWorkspace,
@@ -83,6 +85,8 @@ comes first. AppKit can still open an application after you cancel.
 A request succeeds when AppKit accepts it. The application can take time to react or refuse to quit.
 
 ## Windows
+
+Needs Windows 10 or later.
 
 ```rust,ignore
 use desktop_applications::ApplicationObservation;

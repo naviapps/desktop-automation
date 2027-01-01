@@ -49,6 +49,8 @@ assert_eq!(ActionRequest::decode_envelope(&saved)?, action);
 
 ## Windows
 
+Needs Windows 10 or later.
+
 `execute` runs an action on the current thread and returns a report. Use a worker thread, because
 Windows can wait for other applications:
 
@@ -67,6 +69,8 @@ fn run(action: &ActionRequest, cancelled: &AtomicBool) -> Option<ActionExecution
 it as soon as the user triggers the action. The result is `None` if you cancel.
 
 ## macOS
+
+Needs macOS 14 or later.
 
 Some actions need the main thread, a worker or a permission, so your application drives an
 `ActionRun` step by step:

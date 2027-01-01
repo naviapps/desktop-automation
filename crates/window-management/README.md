@@ -57,6 +57,8 @@ use the same coordinate space. The origin is at the top left of the primary disp
 
 ## macOS
 
+Needs macOS 11 or later.
+
 ```rust,ignore
 use window_management::macos::{
     MainThreadMarker, PlacementError, Query, Selection, place_focused_window,
@@ -91,6 +93,8 @@ before it closes. Coordinates are in points.
 thread and gives up at a deadline, which suits an event tap.
 
 ## Windows
+
+Needs Windows 10 version 1703 or later.
 
 ```rust,ignore
 use window_management::windows::{Error, WindowSnapshot, foreground_window_identity, place};
