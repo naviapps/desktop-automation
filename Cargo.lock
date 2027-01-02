@@ -627,7 +627,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=ec650e193e6bef9b1159f49bb8731931ae196276#ec650e193e6bef9b1159f49bb8731931ae196276"
+source = "git+https://github.com/naviapps/window-management.git?rev=61c77096115a2434a85d879bc1c442166ce9f171#61c77096115a2434a85d879bc1c442166ce9f171"
 dependencies = [
  "libc",
  "objc2",

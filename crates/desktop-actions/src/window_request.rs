@@ -315,7 +315,8 @@ mod native {
                     Placement::Centered {
                         width_ratio,
                         height_ratio,
-                    } => windows::Placement::CenterResized {
+                    } => windows::Placement::Resized {
+                        anchor: windows::Anchor::Center,
                         width_ratio,
                         height_ratio,
                     },
@@ -360,13 +361,12 @@ mod native {
             }
             let centered = windows::PlacementRequest {
                 display,
-                ..windows::Placement::Center.into()
+                ..windows::Placement::Anchored(windows::Anchor::Center).into()
             };
             #[cfg(windows)]
             {
                 window.set_minimized(false)?;
                 if window.is_maximized()? {
-                    window.set_maximized(false)?;
                     let result = window.place(centered);
                     window.set_maximized(true)?;
                     return result;
