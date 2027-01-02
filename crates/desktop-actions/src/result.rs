@@ -483,7 +483,6 @@ struct PendingStep {
 
 /// What a macOS step needs before it can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum MacosPrerequisite {
     /// The Accessibility permission.
