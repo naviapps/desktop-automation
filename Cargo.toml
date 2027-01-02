@@ -24,7 +24,7 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-window-management = { version = "0.1.0", git = "https://github.com/naviapps/window-management.git", rev = "613101e13d2fbb4a2c0de6036a199cc1b47a2b50" }
+window-management = { version = "0.1.0", git = "https://github.com/naviapps/window-management.git", rev = "ec650e193e6bef9b1159f49bb8731931ae196276" }
 windows = "0.101.0"
 windows-sys = "0.101.0"
 

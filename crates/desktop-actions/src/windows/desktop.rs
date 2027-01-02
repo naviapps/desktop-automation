@@ -463,7 +463,7 @@ fn apply_window_effect(
                 Method::WindowClose {} => found.close(),
                 Method::WindowMinimize {} => found.set_minimized(true),
                 Method::WindowPlacement { request } => found.place(*request),
-                Method::WindowMove { request } => found.move_to_display(*request),
+                Method::WindowMove { request } => request.run(&found),
                 _ => unreachable!("only window methods are admitted"),
             }
         })

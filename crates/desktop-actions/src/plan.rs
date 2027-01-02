@@ -1,8 +1,10 @@
-use crate::{ActionInput, ActionKind, ActionRequest, ModifierFlags, SystemKey, macos_key_code};
+use crate::{
+    ActionInput, ActionKind, ActionRequest, ModifierFlags, MoveRequest, PlacementRequest,
+    SystemKey, macos_key_code,
+};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use window_management::{MoveRequest, PlacementRequest};
 
 /// Target adapter. Native key codes in a plan belong only to this platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,7 +113,6 @@ crate::serde_object::object_serde! {
         /// Moves and resizes the focused window.
         WindowPlacement {
             /// Where to place it.
-            #[serde(with = "crate::saved_placement")]
             request: PlacementRequest,
         },
         /// Moves the focused window to another display.

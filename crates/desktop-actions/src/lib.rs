@@ -10,11 +10,11 @@ mod keyboard;
 pub mod macos;
 mod plan;
 mod result;
-mod saved_placement;
 mod sequence;
 mod serde_object;
 mod system_key;
 mod text_input;
+mod window_request;
 #[cfg(all(feature = "native", windows))]
 pub mod windows;
 #[cfg(all(feature = "native", test, not(windows)))]
@@ -39,7 +39,6 @@ pub use system_key::SystemKey;
 
 pub use text_input::{TextInputEvaluation, TextInputIssue, evaluate_text_input};
 
-/// Values of `window-management` used by action inputs and plans.
-pub use window_management::{
+pub use window_request::{
     Direction, DisplayArea, DisplayTarget, MoveRequest, Placement, PlacementRequest,
 };

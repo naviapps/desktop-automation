@@ -1,5 +1,8 @@
 use super::*;
-use desktop_actions::{ActionInput, ActionKind, ActionRequest, ActionResult, ErrorCode};
+use desktop_actions::{
+    ActionInput, ActionKind, ActionRequest, ActionResult, Direction, DisplayTarget, ErrorCode,
+    Placement, PlacementRequest,
+};
 use std::{
     ffi::OsString,
     fs::{self, OpenOptions},
@@ -11,9 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use window_management::{
-    Direction, DisplayTarget, Placement, PlacementRequest, Rect, displays, on_screen_windows,
-};
+use window_management::{Rect, displays, on_screen_windows};
 use windows_sys::{
     Win32::{
         Foundation::{HWND, RECT},
@@ -292,9 +293,17 @@ pub(super) fn desktop_and_placement(context: &Context, identity: WindowIdentity)
     let original = owned_window(identity)?.frame()?;
     let placement = PlacementRequest {
         inset: 6.0,
-        ..Placement::cell(2, 1, 0, 0).into()
+        ..Placement::Grid {
+            columns: 2,
+            rows: 1,
+            column: 0,
+            row: 0,
+            column_span: 1,
+            row_span: 1,
+        }
+        .into()
     };
-    let expected = placement
+    let expected = window_management::PlacementRequest::from(placement)
         .frame(original, &screens)
         .ok_or("Missing placement display.")?;
     context.require_foreground(identity)?;

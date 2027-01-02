@@ -27,6 +27,7 @@ native = [
   "dep:objc2-core-foundation",
   "dep:objc2-core-graphics",
   "dep:objc2-foundation",
+  "dep:window-management",
   "dep:windows",
   "dep:windows-sys",
 ]
@@ -36,7 +37,7 @@ desktop-applications = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
 url = "2"
-window-management = { workspace = true, features = ["serde"] }
+window-management = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true, optional = true }

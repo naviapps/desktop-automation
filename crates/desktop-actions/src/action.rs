@@ -1,9 +1,8 @@
 use crate::serde_object::present;
-use crate::{ActionKind, InputShape, saved_placement};
+use crate::{ActionKind, InputShape, MoveRequest, PlacementRequest};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::value::RawValue;
 use std::borrow::Borrow;
-use window_management::{MoveRequest, PlacementRequest};
 
 /// Version written by [`ActionRequest::encode_envelope`].
 pub const ENVELOPE_VERSION: i64 = 1;
@@ -23,7 +22,7 @@ crate::serde_object::object_serde! {
         /// Text, such as a URL, path, application, shortcut name or key combination.
         String(String),
         /// Where to place the focused window.
-        WindowPlacement(#[serde(with = "saved_placement")] PlacementRequest),
+        WindowPlacement(PlacementRequest),
         /// How to move the focused window to another display.
         WindowMove(MoveRequest),
     }
@@ -41,9 +40,7 @@ impl ActionInput {
         match shape {
             InputShape::None => return Err(CodecError::invalid("The action takes no input.")),
             InputShape::String => serde_json::from_str(data).map(Self::String),
-            InputShape::WindowPlacement => {
-                saved_placement::from_str(data).map(Self::WindowPlacement)
-            }
+            InputShape::WindowPlacement => serde_json::from_str(data).map(Self::WindowPlacement),
             InputShape::WindowMove => serde_json::from_str(data).map(Self::WindowMove),
         }
         .map_err(CodecError::json)?
@@ -202,7 +199,7 @@ impl Serialize for Value<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
             ActionInput::String(value) => value.serialize(serializer),
-            ActionInput::WindowPlacement(value) => saved_placement::serialize(value, serializer),
+            ActionInput::WindowPlacement(value) => value.serialize(serializer),
             ActionInput::WindowMove(value) => value.serialize(serializer),
         }
     }

@@ -1,7 +1,6 @@
 use desktop_actions::*;
 use serde_json::json;
 use std::collections::HashSet;
-use window_management::{DisplayTarget, Placement};
 
 #[test]
 fn saved_v1_requests_require_explicit_host_renames_and_current_examples_round_trip() {

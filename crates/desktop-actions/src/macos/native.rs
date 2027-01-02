@@ -140,7 +140,7 @@ fn posting_result(posted: bool, message: &str) -> ActionResult {
 fn control_focused_window(method: Method) -> Result<(), Error> {
     let window = Window::focused()?;
     match method {
-        Method::WindowMove { request } => window.move_to_display(request),
+        Method::WindowMove { request } => request.run(&window),
         Method::WindowClose {} => window.close(),
         Method::WindowMinimize {} => window.set_minimized(true),
         Method::WindowToggleFullScreen {} => window.set_full_screen(!window.is_full_screen()?),
