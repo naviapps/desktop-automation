@@ -627,7 +627,8 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
-source = "git+https://github.com/naviapps/window-management.git?rev=ca0c57d991b8d4cc4c56b23eef619f0faf1ab4e5#ca0c57d991b8d4cc4c56b23eef619f0faf1ab4e5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f90b9fd2c9afee86886785a7b67287978ebe19804f83e88338d21df51fb45eda"
 dependencies = [
  "libc",
  "objc2",
