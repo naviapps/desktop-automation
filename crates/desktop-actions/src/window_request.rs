@@ -315,7 +315,7 @@ mod native {
                     Placement::Centered {
                         width_ratio,
                         height_ratio,
-                    } => windows::Placement::Resized {
+                    } => windows::Placement::Portion {
                         anchor: windows::Anchor::Center,
                         width_ratio,
                         height_ratio,
