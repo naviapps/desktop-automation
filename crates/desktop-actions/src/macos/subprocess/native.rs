@@ -176,7 +176,13 @@ impl Control {
         );
         let mut exit_status = child.try_wait()?;
         if exit_status.is_none() {
-            observe_exit?;
+            match observe_exit {
+                // An exiting child is gone for kqueue before its exit status is reapable.
+                Err(error) if error.raw_os_error() == Some(libc::ESRCH) => {
+                    exit_status = Some(child.wait()?);
+                }
+                result => result?,
+            }
         }
         let mut bytes = Vec::new();
         let mut buffer = [0; 16 * 1024];
