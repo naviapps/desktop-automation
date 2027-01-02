@@ -1,15 +1,12 @@
-#![cfg_attr(
-    all(windows, target_arch = "x86_64", not(test)),
-    windows_subsystem = "windows"
-)]
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+#[cfg(any(windows, test))]
 mod receipt;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(windows)]
 mod desktop;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(windows)]
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let (Some(receipt), Some(mode), None) = (args.next(), args.next(), args.next()) else {
@@ -21,9 +18,9 @@ fn main() -> std::io::Result<()> {
     desktop::run(receipt.into(), mode == "refuse")
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(windows))]
 fn main() -> std::io::Result<()> {
     Err(std::io::Error::other(
-        "The owned application fixture requires Windows x64.",
+        "The owned application fixture requires Windows.",
     ))
 }

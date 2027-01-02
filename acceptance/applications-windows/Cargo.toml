@@ -15,7 +15,7 @@ path = "src/bin/host/main.rs"
 name = "desktop-applications-windows-target"
 path = "src/bin/target/main.rs"
 
-[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+[target.'cfg(windows)'.dependencies]
 desktop-applications = { workspace = true, features = ["native"] }
 serde_json.workspace = true
 windows-sys = { workspace = true, features = [

@@ -12,7 +12,7 @@ check` compiles them but never runs them.
 | Windows  | Keyboard, shell, window and capture       | `cargo build -p desktop-actions-windows-acceptance`, then `desktop-actions-windows-host`           |
 
 Each host starts the target next to it, which is a small application with windows of its own, and
-removes it afterwards. The Windows programs need the `x86_64-pc-windows-msvc` target.
+removes it afterwards.
 
 - `desktop-applications-macos-host` takes `DESKTOP_APPLICATIONS_ACCEPTANCE_CASE=opening-cancellation`
   to check only that a cancelled opening reports a single result.

@@ -1,14 +1,12 @@
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(windows)]
 mod acceptance;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(windows)]
 fn main() -> std::io::Result<()> {
     acceptance::run()
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(windows))]
 fn main() -> std::io::Result<()> {
-    Err(std::io::Error::other(
-        "Owned acceptance requires Windows x64.",
-    ))
+    Err(std::io::Error::other("Owned acceptance requires Windows."))
 }
