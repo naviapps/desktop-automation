@@ -1,6 +1,6 @@
 //! Ordered requests, independently of native execution and host scheduling.
 
-/// Host-selected behavior after a completed operation fails or is skipped.
+/// What a sequence does after an action fails or is skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceFailureBehavior {
     /// Stop the sequence.
@@ -9,7 +9,7 @@ pub enum SequenceFailureBehavior {
     Continue,
 }
 
-/// The delivery from one bounded action runner, not acknowledgement of OS effects.
+/// How one action of a sequence ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceActionResult {
     /// The action succeeded.
@@ -26,7 +26,7 @@ pub enum SequenceActionResult {
     Busy,
 }
 
-/// Completion describes delivery of every request, not success of every effect.
+/// How far a sequence is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SequenceStatus {
     /// Requests remain.
@@ -43,8 +43,9 @@ pub enum SequenceStatus {
     Busy,
 }
 
-/// Deterministic request ordering. The adapter retains action values and reports;
-/// this reducer owns issuance, continuation, cancellation and aggregate success.
+/// Runs several actions one after another.
+///
+/// The sequence only decides what comes next. Your application keeps the actions and runs them.
 pub struct ActionSequence {
     count: usize,
     recorded: usize,
@@ -71,8 +72,8 @@ impl ActionSequence {
         }
     }
 
-    /// Claims a one-based request identity exactly once. No second request may
-    /// start before the current delivery has been recorded.
+    /// The number of the next action to run, starting at one. It is `None` while an action runs and
+    /// after the end.
     pub fn next_action(&mut self) -> Option<usize> {
         if self.status != SequenceStatus::Running || self.outstanding {
             return None;
@@ -81,9 +82,10 @@ impl ActionSequence {
         Some(self.recorded + 1)
     }
 
-    /// Invalid, repeated or late identities leave the state unchanged. Timeout,
-    /// cancellation and capacity rejection always stop: an unacknowledged native
-    /// worker must not overlap a later request in an allegedly ordered sequence.
+    /// Records how the running action ended. Any other number changes nothing.
+    ///
+    /// A cancelled, late or refused action always ends the sequence, because its worker can still
+    /// be running and the actions must not overlap.
     pub fn record(&mut self, id: usize, result: SequenceActionResult) -> bool {
         if self.status != SequenceStatus::Running || !self.outstanding || id != self.recorded + 1 {
             return false;
@@ -106,8 +108,7 @@ impl ActionSequence {
         true
     }
 
-    /// Stops issuing work between operations. Earlier results are retained by
-    /// the adapter. A completed sequence cannot be retroactively cancelled.
+    /// Ends the sequence before its next action. An ended sequence stays as it is.
     pub fn cancel(&mut self) {
         if self.status == SequenceStatus::Running {
             self.status = SequenceStatus::Cancelled;

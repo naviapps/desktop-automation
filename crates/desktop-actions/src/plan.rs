@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-/// Target adapter. Native key codes in a plan belong only to this platform.
+/// The platform that runs a plan. The key codes in a plan are those of its platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Platform {
@@ -16,7 +16,8 @@ pub enum Platform {
     Windows,
 }
 /// A macOS permission that an instruction can need.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
     /// Control of other applications and synthetic input.
@@ -34,36 +35,37 @@ crate::serde_object::object_serde! {
         rename_all_fields = "camelCase",
         deny_unknown_fields
     )]
-    /// Deterministic native instructions. Construction and inspection have no OS effects.
+    /// One thing to do on the desktop. Creating or reading it has no effect.
     #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[non_exhaustive]
     pub enum Method {
         /// Presses a key with a virtual key code of the target platform.
         KeyEvent {
             /// The virtual key code.
             key_code: u16,
-            /// [`ModifierFlags`] bits.
-            modifiers: u16,
+            /// The modifier keys to hold.
+            modifiers: ModifierFlags,
         },
-        /// Resolves a lowercase ASCII letter on the effective macOS keyboard layout.
+        /// Presses Command with the key that types a letter in the current macOS keyboard layout.
         MacosEditingKey {
             /// The letter, from `b'a'` to `b'z'`.
             letter: u8,
             /// Whether to hold Shift as well as Command.
             shift: bool,
         },
-        /// Posts a USB HID keyboard usage as a Windows scan code.
+        /// Presses a key by its position on a US keyboard, whatever the Windows keyboard layout.
         WindowsPhysicalKey {
             /// The USB HID usage.
             usage: u16,
-            /// [`ModifierFlags`] bits.
-            modifiers: u16,
+            /// The modifier keys to hold.
+            modifiers: ModifierFlags,
         },
         /// Presses a media, volume or brightness key.
         SystemKey {
             /// The code of the target platform.
             code: u16,
         },
-        /// Accepted in supplied plans and resolved to a target key before execution.
+        /// Presses a key combination. A [`Plan`] replaces it with the key of its platform.
         KeyboardShortcut {
             /// The combination, as accepted by [`parse_shortcut`](crate::parse_shortcut).
             value: String,
@@ -84,12 +86,13 @@ crate::serde_object::object_serde! {
         },
         /// Opens a folder.
         OpenFolder {
-            /// The path of the folder.
+            /// The absolute path of the folder. On macOS, it can start with `~`.
             value: String,
         },
         /// Launches an application.
         LaunchApplication {
-            /// The name, path or identifier of the application.
+            /// On macOS, the name, bundle identifier or `.app` path of the application. On Windows,
+            /// the absolute path of an `.exe` file.
             value: String,
         },
         /// Runs a shortcut from the macOS Shortcuts app.
@@ -185,12 +188,12 @@ impl Method {
 crate::serde_object::object_serde! {
     "Step";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    /// One instruction of a plan.
+    /// One way to perform the action of a plan.
     #[derive(Debug, Clone, PartialEq, Serialize)]
     pub struct Step {
         /// The instruction.
         pub method: Method,
-        /// Whether to run it only when the steps before it failed.
+        /// Whether this is a substitute for the steps before it, and not the usual way.
         #[serde(default)]
         pub is_fallback: bool,
     }
@@ -223,6 +226,7 @@ crate::serde_object::object_serde! {
 }
 /// Why an instruction needs a permission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionReason {
     /// To use the Accessibility API.
@@ -287,13 +291,13 @@ impl PlanMetadata {
         result
     }
 }
-/// A complete ordered plan. Empty steps mean this platform has no implementation
-/// for the requested action; callers must report unsupported rather than success.
+/// The ways to perform one action on one platform.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Plan {
     /// The platform that the plan is for.
     pub platform: Platform,
-    /// The instructions in order.
+    /// The steps to try in order, up to the first one that succeeds. No steps means that the
+    /// platform does not support the action.
     pub steps: Vec<Step>,
     /// What the steps need.
     #[serde(flatten)]
@@ -324,20 +328,26 @@ impl Plan {
         }
     }
 
-    /// Check the target and the request's executable inputs without building its instructions.
+    /// Whether `platform` supports the action and its input. This does not build a plan.
     pub fn is_action_executable(action: &ActionRequest, platform: Platform) -> bool {
         resolve_action(action.kind(), action.input(), platform).is_ok()
     }
-    /// Preview a kind's instructions and permissions using its catalog sample.
-    /// The result describes the sample and does not validate any caller input.
+    /// Plans an action with an example input, to show its steps and permissions before the user
+    /// has entered one.
     pub fn for_kind(kind: ActionKind, platform: Platform) -> Self {
-        Self::with_metadata(
-            Self::action_steps(kind, kind.sample_input(), platform),
-            platform,
-        )
+        let windows_path = match (kind, platform) {
+            (ActionKind::LaunchApplication, Platform::Windows) => Some(r"C:\Windows\notepad.exe"),
+            (ActionKind::OpenFolder, Platform::Windows) => Some(r"C:\Windows"),
+            _ => None,
+        }
+        .map(|path| ActionInput::String(path.into()));
+        let input = windows_path.as_ref().or(kind.sample_input());
+        Self::with_metadata(Self::action_steps(kind, input, platform), platform)
     }
-    /// Normalize executable values without changing the host's saved action input.
-    /// A method unavailable on the selected platform makes the plan unsupported.
+    /// Creates a plan from your own steps. The steps are alternatives, as in [`Plan::steps`].
+    ///
+    /// Text is trimmed and a [`Method::KeyboardShortcut`] is resolved. Invalid input becomes
+    /// [`Method::InvalidInput`]. A plan with a method of another platform has no steps.
     pub fn from_steps(steps: Vec<Step>, platform: Platform) -> Self {
         Self::with_metadata(Self::normalize_steps(steps, platform), platform)
     }
@@ -355,7 +365,7 @@ impl Plan {
                 // Reject a wrong target or a Windows Function chord before any earlier step runs.
                 Method::WindowsPhysicalKey { modifiers, .. }
                     if platform != Platform::Windows
-                        || *modifiers & ModifierFlags::FUNCTION != 0 =>
+                        || modifiers.contains(ModifierFlags::FUNCTION) =>
                 {
                     return Vec::new();
                 }
@@ -389,7 +399,7 @@ impl Plan {
                 Method::RunShortcut { value } => (TextMethod::RunShortcut, value),
                 _ => continue,
             };
-            match kind.normalized(value) {
+            match kind.normalized(value, platform) {
                 Ok(Cow::Borrowed(trimmed)) => {
                     if trimmed.len() != value.len() {
                         *value = trimmed.to_owned();
@@ -446,19 +456,30 @@ enum TextMethod {
 }
 
 impl TextMethod {
-    fn normalized(self, value: &str) -> Result<Cow<'_, str>, &'static str> {
-        match self {
-            Self::OpenUrl => executable_url(value)
+    fn normalized(self, value: &str, platform: Platform) -> Result<Cow<'_, str>, &'static str> {
+        if let Self::OpenUrl = self {
+            return executable_url(value)
                 .map(|url| Cow::Owned(url.into()))
-                .ok_or("Invalid absolute URL"),
-            _ => {
-                let value = value.trim();
-                if value.is_empty() || value.contains('\0') {
-                    Err("Invalid workspace or shortcut input")
-                } else {
-                    Ok(Cow::Borrowed(value))
-                }
+                .ok_or("Invalid absolute URL");
+        }
+        let value = value.trim();
+        if value.is_empty() || value.contains('\0') {
+            return Err("Invalid workspace or shortcut input");
+        }
+        match (self, platform) {
+            (Self::OpenFolder, Platform::Macos) if !value.starts_with(['/', '~']) => {
+                Err("A folder needs an absolute path")
             }
+            (Self::OpenFolder, Platform::Windows) if !is_absolute_windows_path(value) => {
+                Err("A folder needs an absolute path")
+            }
+            (Self::LaunchApplication, Platform::Windows)
+                if !is_absolute_windows_path(value)
+                    || !value.to_ascii_lowercase().ends_with(".exe") =>
+            {
+                Err("An application needs the absolute path of an .exe file")
+            }
+            _ => Ok(Cow::Borrowed(value)),
         }
     }
 
@@ -472,13 +493,22 @@ impl TextMethod {
     }
 }
 
+/// Plans are also made on other platforms, so this cannot use `std::path`.
+fn is_absolute_windows_path(value: &str) -> bool {
+    match value.as_bytes() {
+        [b'\\' | b'/', b'\\' | b'/', ..] => true,
+        [drive, b':', b'\\' | b'/', ..] => drive.is_ascii_alphabetic(),
+        _ => false,
+    }
+}
+
 fn invalid(message: &'static str) -> Method {
     Method::InvalidInput {
         message: message.into(),
     }
 }
 
-fn key(code: u16, modifiers: u16) -> Method {
+fn key(code: u16, modifiers: ModifierFlags) -> Method {
     Method::KeyEvent {
         key_code: code,
         modifiers,
@@ -493,7 +523,7 @@ fn resolve_keyboard_shortcut(value: &str, platform: Platform) -> Result<Method, 
         Platform::Macos => macos_key_code(stroke.usage)
             .map(|code| key(code, stroke.modifiers))
             .ok_or(INVALID),
-        Platform::Windows if stroke.modifiers & ModifierFlags::FUNCTION != 0 => {
+        Platform::Windows if stroke.modifiers.contains(ModifierFlags::FUNCTION) => {
             Err(ActionRejection::Unsupported)
         }
         Platform::Windows => Ok(Method::WindowsPhysicalKey {
@@ -542,6 +572,10 @@ fn resolve_action(
     platform: Platform,
 ) -> Result<Instruction<'_>, ActionRejection> {
     use Platform::{Macos, Windows};
+    const META: ModifierFlags = ModifierFlags::META;
+    const SHIFT: ModifierFlags = ModifierFlags::SHIFT;
+    const CONTROL: ModifierFlags = ModifierFlags::CONTROL;
+    const FUNCTION: ModifierFlags = ModifierFlags::FUNCTION;
 
     let one = |method| Ok(Instruction::Native(method));
     let deferred = |build| Ok(Instruction::Deferred(build));
@@ -569,7 +603,7 @@ fn resolve_action(
             } else {
                 letter.to_ascii_uppercase()
             };
-            key(u16::from(virtual_key), ModifierFlags::CONTROL)
+            key(u16::from(virtual_key), CONTROL)
         });
     }
     if let Some(input) = input {
@@ -591,47 +625,47 @@ fn resolve_action(
         (ActionKind::QuitFrontmostApplication, Macos) => {
             one(Method::TerminateFrontmostApplication {})
         }
-        (ActionKind::ShowWindowOverview, Windows) => one(key(0x09, 1)),
+        (ActionKind::ShowWindowOverview, Windows) => one(key(0x09, META)),
         (ActionKind::ShowWindowOverview, Macos) => deferred(|| {
             vec![
                 Step::primary(Method::LaunchApplication {
                     value: "com.apple.exposelauncher".into(),
                 }),
-                Step::fallback(key(126, 8)),
+                Step::fallback(key(126, CONTROL)),
             ]
         }),
         (ActionKind::ShowDesktop, Windows) => one(Method::ToggleDesktop {}),
         (ActionKind::ShowDesktop, Macos) => deferred(|| {
             pair(
                 "tell application \"System Events\" to key code 103",
-                key(103, 16),
+                key(103, FUNCTION),
             )
         }),
         (ActionKind::LockScreen, Windows) => one(Method::LockSession {}),
         (ActionKind::LockScreen, Macos) => deferred(|| {
             pair(
                 "tell application \"System Events\" to keystroke \"q\" using {control down, command down}",
-                key(12, 9),
+                key(12, META | CONTROL),
             )
         }),
-        (ActionKind::SwitchToNextVirtualDesktop, Windows) => one(key(0x27, 9)),
+        (ActionKind::SwitchToNextVirtualDesktop, Windows) => one(key(0x27, META | CONTROL)),
         (ActionKind::SwitchToNextVirtualDesktop, Macos) => deferred(|| {
             pair(
                 "tell application \"System Events\" to key code 124 using control down",
-                key(124, 8),
+                key(124, CONTROL),
             )
         }),
-        (ActionKind::SwitchToPreviousVirtualDesktop, Windows) => one(key(0x25, 9)),
+        (ActionKind::SwitchToPreviousVirtualDesktop, Windows) => one(key(0x25, META | CONTROL)),
         (ActionKind::SwitchToPreviousVirtualDesktop, Macos) => deferred(|| {
             pair(
                 "tell application \"System Events\" to key code 123 using control down",
-                key(123, 8),
+                key(123, CONTROL),
             )
         }),
         (ActionKind::MissionControlAppExpose, Macos) => deferred(|| {
             pair(
                 "tell application \"System Events\" to key code 125 using control down",
-                key(125, 8),
+                key(125, CONTROL),
             )
         }),
         (ActionKind::SleepSystem, Macos) => deferred(|| {
@@ -646,7 +680,7 @@ fn resolve_action(
                 false,
             ))]
         }),
-        (ActionKind::ShowNotificationCenter, Windows) => one(key(0x4e, 1)),
+        (ActionKind::ShowNotificationCenter, Windows) => one(key(0x4e, META)),
         // An ordinary F8 key event can trigger an unrelated shortcut in the frontmost app.
         (ActionKind::ShowNotificationCenter, Macos) => deferred(|| {
             vec![Step::primary(script(
@@ -654,13 +688,13 @@ fn resolve_action(
                 true,
             ))]
         }),
-        (ActionKind::CaptureScreenFull, Windows) => one(key(0x2c, 1)),
+        (ActionKind::CaptureScreenFull, Windows) => one(key(0x2c, META)),
         (ActionKind::CaptureScreenFull, Macos) => deferred(|| {
             vec![Step::primary(Method::ScreenCapture {
                 arguments: vec!["-p".into(), "-x".into()],
             })]
         }),
-        (ActionKind::CaptureScreenSelection, Windows) => one(key(0x53, 3)),
+        (ActionKind::CaptureScreenSelection, Windows) => one(key(0x53, META | SHIFT)),
         (ActionKind::CaptureScreenSelection, Macos) => deferred(|| {
             vec![Step::primary(Method::ScreenCapture {
                 arguments: vec!["-p".into(), "-i".into()],
@@ -690,7 +724,9 @@ fn resolve_text_action(
         ActionKind::RunShortcut if platform == Platform::Macos => TextMethod::RunShortcut,
         _ => return Err(ActionRejection::Unsupported),
     };
-    let value = method.normalized(value).map_err(ActionRejection::Invalid)?;
+    let value = method
+        .normalized(value, platform)
+        .map_err(ActionRejection::Invalid)?;
     Ok(Instruction::Text(method, value))
 }
 

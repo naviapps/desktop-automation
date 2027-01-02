@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Why a draft cannot be confirmed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum TextInputIssue {
     /// The text cannot be used as this input.
@@ -24,8 +25,9 @@ pub enum TextInputIssue {
     AmbiguousShortcut,
 }
 
-/// Drafts remain caller-owned. These values are proposals for an explicit confirmation only.
-#[derive(Debug, PartialEq, Serialize)]
+/// What to show and save for the text that the user is typing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 #[serde(rename_all = "camelCase")]
 pub struct TextInputEvaluation {
     /// The draft without surrounding whitespace.
@@ -38,11 +40,11 @@ pub struct TextInputEvaluation {
     pub can_confirm: bool,
 }
 
-/// Evaluate borrowed draft text and observed Shortcut names for a text action.
-/// Returns `None` for non-text input forms. Observations are provided by the caller.
-/// An empty iterator leaves the Shortcut list unobserved. The directory lookup
-/// runs at most once with the normalized path of a valid folder request.
-/// Returning `None` from the lookup leaves directory availability unobserved.
+/// Checks the text that the user is typing for an action. It is `None` if the action takes no text.
+///
+/// `shortcuts` has the names of the user's shortcuts, to find a wrong name. If it is empty, any
+/// name is accepted. `lookup` says whether the folder at a path exists, or `None` if that is not
+/// known. It runs at most once.
 pub fn evaluate_text_input<'a>(
     kind: ActionKind,
     value: &str,

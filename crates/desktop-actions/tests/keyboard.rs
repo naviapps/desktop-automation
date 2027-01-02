@@ -1,6 +1,6 @@
 use desktop_actions::{KeyStroke, ModifierFlags, macos_key_code, parse_shortcut};
 
-fn assert_strokes(cases: &[(&str, u16, u16, u16)]) {
+fn assert_strokes(cases: &[(&str, u16, u16, ModifierFlags)]) {
     for &(shortcut, usage, key_code, modifiers) in cases {
         let stroke = parse_shortcut(shortcut);
         assert_eq!(stroke, Some(KeyStroke { usage, modifiers }), "{shortcut:?}");
@@ -17,7 +17,7 @@ fn physical_shortcuts_accept_symbolic_and_named_modifiers() {
 
     // Expected USB HID usage and Carbon ANSI virtual key are distinct coordinates.
     assert_strokes(&[
-        ("c", 0x06, 0x08, 0),
+        ("c", 0x06, 0x08, ModifierFlags::NONE),
         ("⌘C", 0x06, 0x08, meta),
         ("⌘+C", 0x06, 0x08, meta),
         ("⌘-C", 0x06, 0x08, meta),
@@ -40,7 +40,7 @@ fn punctuation_and_named_symbols_keep_their_physical_positions() {
     let shifted = meta | ModifierFlags::SHIFT;
 
     assert_strokes(&[
-        ("-", 0x2d, 0x1b, 0),
+        ("-", 0x2d, 0x1b, ModifierFlags::NONE),
         ("⌘-", 0x2d, 0x1b, meta),
         ("cmd+-", 0x2d, 0x1b, meta),
         ("cmd+minus", 0x2d, 0x1b, meta),
@@ -85,7 +85,7 @@ fn navigation_and_function_keys_accept_the_existing_aliases() {
         parse_shortcut("f24"),
         Some(KeyStroke {
             usage: 0x73,
-            modifiers: 0
+            modifiers: ModifierFlags::NONE
         })
     );
     assert!(parse_shortcut("ctrl+f24").is_some());
@@ -123,4 +123,18 @@ fn invalid_shortcuts_do_not_fall_back_to_a_partial_stroke() {
     ] {
         assert_eq!(parse_shortcut(shortcut), None, "{shortcut:?}");
     }
+}
+
+#[test]
+fn modifiers_are_saved_as_a_number_and_unknown_ones_are_rejected() {
+    let modifiers = ModifierFlags::META | ModifierFlags::CONTROL;
+    assert_eq!(serde_json::to_string(&modifiers).unwrap(), "9");
+    assert_eq!(
+        serde_json::from_str::<ModifierFlags>("9").unwrap(),
+        modifiers
+    );
+    assert_eq!(ModifierFlags::from_bits(modifiers.bits()), Some(modifiers));
+    assert!(modifiers.contains(ModifierFlags::META));
+    assert!(!modifiers.contains(ModifierFlags::META | ModifierFlags::SHIFT));
+    assert!(serde_json::from_str::<ModifierFlags>("32").is_err());
 }

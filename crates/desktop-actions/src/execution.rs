@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
-/// Monotonically allocated execution identity; active identities are never reused.
+
+/// Identifies an execution of one [`ExecutionPool`]. It is never used again.
 pub type ExecutionId = u64;
-/// ExecutionOutcome delivery chosen exactly once, independently of native task acknowledgement.
+/// How an execution ended for the host. Each execution has one outcome, even if its worker
+/// finishes later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionOutcome {
     /// The worker finished in time.
@@ -32,9 +34,14 @@ impl Entry {
         self.terminal
     }
 }
-/// Serial host-clock reducer. A cancelled/timed-out native worker continues to
-/// hold capacity until it acknowledges completion; uncooperative tasks cannot
-/// make the advertised concurrency bound silently grow without limit.
+/// Limits how many actions run at once and for how long.
+///
+/// The pool only keeps the books: it starts no workers and reads no clock. Pass the current time
+/// of one monotonic clock in nanoseconds to every method. An earlier time than before counts as no
+/// change.
+///
+/// A cancelled or late worker keeps its place until [`ExecutionPool::finish`], so workers that
+/// ignore cancellation cannot pile up.
 pub struct ExecutionPool {
     maximum: usize,
     next: u64,
@@ -44,7 +51,8 @@ pub struct ExecutionPool {
     active: BTreeMap<ExecutionId, Entry>,
 }
 impl ExecutionPool {
-    /// Configure capacity and a default timeout. Hosts may exempt interactive selections.
+    /// Creates a pool for `maximum` workers at once, with a time limit for each. It is `None` if
+    /// either is zero.
     pub fn new(maximum: usize, timeout_ns: u64) -> Option<Self> {
         if maximum == 0 || timeout_ns == 0 {
             return None;
@@ -58,7 +66,8 @@ impl ExecutionPool {
             active: BTreeMap::new(),
         })
     }
-    /// Reserve capacity, returning none if closed or full. Time regressions are clamped.
+    /// Takes a place, or returns `None` if the pool is full or closed. An `interactive` execution,
+    /// which waits for the user, has no time limit.
     pub fn reserve(&mut self, now: u64, interactive: bool) -> Option<ExecutionId> {
         self.now = self.now.max(now);
         if self.closed || self.active.len() >= self.maximum {
@@ -78,22 +87,23 @@ impl ExecutionPool {
         );
         Some(self.next)
     }
-    /// Return an absolute deadline without advancing state or delivering timeout.
+    /// When an execution times out, or `None` if it has no time limit or has ended.
     pub fn deadline(&self, id: ExecutionId) -> Option<u64> {
         self.active
             .get(&id)
             .filter(|e| e.terminal.is_none())
             .and_then(|e| e.deadline)
     }
-    /// Claim cancellation, or timeout when the deadline already elapsed. Capacity
-    /// remains held until the actual worker acknowledges completion.
+    /// Ends an execution early. The result is its outcome, which is `TimedOut` if the time was
+    /// already up, or `None` if it had ended before. The worker keeps its place.
     pub fn cancel(&mut self, id: ExecutionId, now: u64) -> Option<ExecutionOutcome> {
         self.now = self.now.max(now);
         self.active
             .get_mut(&id)?
             .claim_terminal(self.now, Some(ExecutionOutcome::Cancelled))
     }
-    /// Observe one timer without trusting its scheduler to fire exactly on time.
+    /// Ends an execution if its time is up. Call it when a timer for the deadline fires. The result
+    /// is whether this call ended the execution.
     pub fn timeout(&mut self, id: ExecutionId, now: u64) -> bool {
         self.now = self.now.max(now);
         self.active
@@ -101,19 +111,19 @@ impl ExecutionPool {
             .and_then(|entry| entry.claim_terminal(self.now, None))
             .is_some()
     }
-    /// Acknowledge actual worker completion. Deadline arbitration happens here
-    /// too: a delayed timer cannot turn late native completion into success.
+    /// Gives back the place of a worker that has returned. The result is the outcome, which is
+    /// `TimedOut` if the worker was late, or `None` if the execution had ended before.
     pub fn finish(&mut self, id: ExecutionId, now: u64) -> Option<ExecutionOutcome> {
         self.now = self.now.max(now);
         self.active
             .remove(&id)?
             .claim_terminal(self.now, Some(ExecutionOutcome::Completed))
     }
-    /// Whether this reservation has not yet delivered a terminal event.
+    /// Whether an execution has not ended yet.
     pub fn is_active(&self, id: ExecutionId) -> bool {
         self.active.get(&id).is_some_and(|e| e.terminal.is_none())
     }
-    /// Mark elapsed deadlines once; host callbacks and native cancellation happen outside this reducer.
+    /// Ends every execution whose time is up and returns them. Cancel their workers.
     pub fn expire(&mut self, now: u64) -> Vec<ExecutionId> {
         self.now = self.now.max(now);
         self.active
@@ -121,7 +131,7 @@ impl ExecutionPool {
             .filter_map(|(&id, entry)| entry.claim_terminal(self.now, None).map(|_| id))
             .collect()
     }
-    /// Reject future reservations and claim cancellation for all unfinished deliveries.
+    /// Ends every execution and refuses new ones. The result has the executions that this ended.
     pub fn close(&mut self, now: u64) -> Vec<(ExecutionId, ExecutionOutcome)> {
         self.closed = true;
         self.now = self.now.max(now);
@@ -134,7 +144,7 @@ impl ExecutionPool {
             })
             .collect()
     }
-    /// Capacity held by actual workers, including those awaiting cancellation acknowledgement.
+    /// How many places are taken, including those of ended executions whose workers still run.
     pub fn active_count(&self) -> usize {
         self.active.len()
     }

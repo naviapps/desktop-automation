@@ -50,7 +50,7 @@ fn list(
     timeout: Duration,
 ) -> Outcome {
     control
-        .run(Request::shortcuts(
+        .run(Request::list_shortcuts(
             executable.to_str().unwrap(),
             maximum_output_bytes,
             timeout,

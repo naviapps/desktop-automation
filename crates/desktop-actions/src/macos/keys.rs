@@ -20,6 +20,9 @@ pub(super) mod native {
         .union(CGEventFlags::MaskCommand)
         .union(CGEventFlags::MaskHelp)
         .union(CGEventFlags::MaskSecondaryFn);
+    /// Quartz sets these for arrow and function keys, and shortcuts of the system need them.
+    const KEY_FLAGS: CGEventFlags =
+        CGEventFlags::MaskNumericPad.union(CGEventFlags::MaskSecondaryFn);
 
     #[derive(Debug, PartialEq, Eq)]
     pub(crate) enum EditingPost {
@@ -32,7 +35,7 @@ pub(super) mod native {
         CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState) & MODIFIER_FLAGS
     }
 
-    fn keyboard_flags(modifiers: u16) -> CGEventFlags {
+    fn keyboard_flags(modifiers: ModifierFlags) -> CGEventFlags {
         let mut flags = CGEventFlags::empty();
         for (bit, flag) in [
             (ModifierFlags::META, CGEventFlags::MaskCommand),
@@ -41,7 +44,7 @@ pub(super) mod native {
             (ModifierFlags::CONTROL, CGEventFlags::MaskControl),
             (ModifierFlags::FUNCTION, CGEventFlags::MaskSecondaryFn),
         ] {
-            if modifiers & bit != 0 {
+            if modifiers.contains(bit) {
                 flags.insert(flag);
             }
         }
@@ -50,7 +53,7 @@ pub(super) mod native {
 
     pub(crate) fn post_keyboard(
         virtual_key: u16,
-        modifiers: u16,
+        modifiers: ModifierFlags,
         mut check: impl FnMut() -> bool,
     ) -> bool {
         if !check() {
@@ -96,7 +99,12 @@ pub(super) mod native {
         is_current: impl Fn() -> bool,
         post: impl FnMut(&CGEvent),
     ) -> EditingPost {
-        let modifiers = ModifierFlags::META | if shift { ModifierFlags::SHIFT } else { 0 };
+        let modifiers = ModifierFlags::META
+            | if shift {
+                ModifierFlags::SHIFT
+            } else {
+                ModifierFlags::NONE
+            };
         let mut stale = false;
         let sent = keyboard_pair(
             key,
@@ -144,13 +152,15 @@ pub(super) mod native {
         post_pair(
             |down| {
                 let event = CGEvent::new_keyboard_event(None, virtual_key, down)?;
-                CGEvent::set_flags(
-                    Some(&event),
-                    if down { flags } else { CGEventFlags::empty() },
-                );
+                let key_flags = CGEvent::flags(Some(&event)) & KEY_FLAGS;
+                let modifiers = if down { flags } else { CGEventFlags::empty() };
+                CGEvent::set_flags(Some(&event), key_flags | modifiers);
                 Some(event)
             },
-            |up| CGEvent::set_flags(Some(up), current_flags()),
+            |up| {
+                let key_flags = CGEvent::flags(Some(up));
+                CGEvent::set_flags(Some(up), key_flags | current_flags());
+            },
             check,
             |event| post(event),
         )

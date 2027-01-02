@@ -1,3 +1,4 @@
+use crate::ModifierFlags;
 use objc2::MainThreadMarker;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -100,14 +101,17 @@ pub struct GlobalHotKey {
 }
 
 impl GlobalHotKey {
-    /// Registers a macOS virtual key code and a Carbon modifier mask.
+    /// Registers a macOS virtual key code with modifier keys. [`macos_key_code`] has the code of a
+    /// [`KeyStroke`](crate::KeyStroke).
+    ///
+    /// [`macos_key_code`]: crate::macos_key_code
     ///
     /// The combination must be unique within this process. To replace it with
     /// a different combination, register the new hot key before dropping the
     /// previous one so a failed attempt leaves the previous hot key active.
     pub fn register(
-        key_code: u32,
-        modifiers: u32,
+        key_code: u16,
+        modifiers: ModifierFlags,
         on_release: impl Fn() + 'static,
     ) -> Result<Self, GlobalHotKeyError> {
         let main = MainThreadMarker::new().ok_or(GlobalHotKeyError::NotMainThread)?;
@@ -136,8 +140,8 @@ impl GlobalHotKey {
                 // target, and reference is writable for the duration of the call.
                 let status = unsafe {
                     RegisterEventHotKey(
-                        key_code,
-                        modifiers,
+                        key_code.into(),
+                        carbon_modifiers(modifiers),
                         event_id,
                         target.as_ptr(),
                         0,
@@ -223,6 +227,19 @@ impl Registrations {
             unsafe { RemoveEventHandler(handler.as_ptr()) };
         }
     }
+}
+
+fn carbon_modifiers(modifiers: ModifierFlags) -> u32 {
+    [
+        (ModifierFlags::META, 0x100),
+        (ModifierFlags::SHIFT, 0x200),
+        (ModifierFlags::ALT, 0x800),
+        (ModifierFlags::CONTROL, 0x1000),
+        (ModifierFlags::FUNCTION, 0x2_0000),
+    ]
+    .into_iter()
+    .filter(|&(flag, _)| modifiers.contains(flag))
+    .fold(0, |mask, (_, bit)| mask | bit)
 }
 
 fn native_reference(
@@ -331,9 +348,10 @@ mod tests {
 
     #[test]
     fn registration_requires_the_main_thread() {
-        let error = std::thread::spawn(|| GlobalHotKey::register(0, 0, || {}).err())
-            .join()
-            .unwrap();
+        let error =
+            std::thread::spawn(|| GlobalHotKey::register(0, ModifierFlags::NONE, || {}).err())
+                .join()
+                .unwrap();
         assert_eq!(error, Some(GlobalHotKeyError::NotMainThread));
     }
 }

@@ -2,19 +2,23 @@ use crate::Method;
 use crate::macos::run::{ActionRun, DispatchError};
 
 impl ActionRun {
-    /// Starts the claimed launch after host approval, on the macOS main thread.
-    /// Check cancellation synchronously before opening. A panicking check cancels the launch.
-    /// Completion may run inline or on any thread once the result is staged. A dropped run
-    /// abandons unstaged results.
+    /// Starts a step with [`Dispatch::ApplicationLaunch`]. Advance with
+    /// [`AdvanceOutcome::Commit`] once `complete` runs, which can be before this returns and on any
+    /// thread. It never runs if you drop the run first.
+    ///
+    /// `check` says whether to go on, as in [`ActionRun::perform_step`]. If it returns false or
+    /// panics, the result is [`DispatchError::Cancelled`] and the step is still outstanding.
+    ///
+    /// [`AdvanceOutcome::Commit`]: crate::macos::AdvanceOutcome::Commit
+    /// [`Dispatch::ApplicationLaunch`]: crate::macos::Dispatch::ApplicationLaunch
     pub fn launch_application(
         &self,
         id: u64,
-        is_cancelled: impl Fn() -> bool,
+        check: impl Fn() -> bool,
         complete: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), DispatchError> {
         let main = objc2::MainThreadMarker::new();
-        let on_main_thread = Some(main.is_some());
-        let method = self.take_application_launch(id, on_main_thread)?;
+        let method = self.take_application_launch(id, main.is_some())?;
 
         let Method::LaunchApplication { value } = method else {
             unreachable!("only application launches are admitted");
@@ -23,10 +27,7 @@ impl ActionRun {
         let started = crate::macos::native::application::launch(
             main.expect("application launch requires the main thread"),
             &value,
-            || {
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(&is_cancelled))
-                    .unwrap_or(true)
-            },
+            || !std::panic::catch_unwind(std::panic::AssertUnwindSafe(&check)).unwrap_or(false),
             move |result| {
                 if step.finish(result) {
                     complete();

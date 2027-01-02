@@ -14,23 +14,18 @@ pub(crate) mod application;
 mod workspace;
 
 impl ActionRun {
-    /// Performs the claimed keyboard, focused-window, workspace or frontmost application
-    /// instruction and stages its result for the next advance.
+    /// Performs a step with [`Dispatch::Native`], [`Dispatch::MainThread`] or
+    /// [`Dispatch::Editing`]. Then advance with [`AdvanceOutcome::Commit`].
     ///
-    /// Call after obtaining permission and host approval. Layout-aware editing, window,
-    /// workspace and frontmost application instructions require the main thread.
-    /// Keyboard, workspace and application control require a same-thread check
-    /// that returns true to proceed. A rejecting or panicking check stages a failure
-    /// without requesting the effect. The check can run under the posting lock and must
-    /// not dispatch another keyboard instruction.
+    /// `check` says whether to go on. It runs on this thread, several times and for the last time
+    /// right before the effect, so that a late cancellation still counts. If it returns false or
+    /// panics, the step fails without an effect. It must not perform another step.
     ///
-    /// Callbacks run without the run lock. An unavailable instruction remains outstanding.
-    /// The staged result, including any diagnostic, is available in the execution report.
-    pub fn perform_step(
-        &self,
-        id: u64,
-        check: Option<&dyn Fn() -> bool>,
-    ) -> Result<(), DispatchError> {
+    /// [`AdvanceOutcome::Commit`]: crate::macos::AdvanceOutcome::Commit
+    /// [`Dispatch::Editing`]: crate::macos::Dispatch::Editing
+    /// [`Dispatch::MainThread`]: crate::macos::Dispatch::MainThread
+    /// [`Dispatch::Native`]: crate::macos::Dispatch::Native
+    pub fn perform_step(&self, id: u64, check: &dyn Fn() -> bool) -> Result<(), DispatchError> {
         self.perform_native_step(id, check, |_, request| {
             window_result(
                 Window::focused().and_then(|window| window.place(*request)),
@@ -39,14 +34,12 @@ impl ActionRun {
         })
     }
 
-    /// Performs a native step with host-defined handling for a window placement instruction.
-    /// The placement callback runs synchronously on the main thread, outside the run lock.
-    /// It receives the planned request and returns the result to stage. A panicking callback
-    /// stages an internal failure. Other instructions follow `Self::perform_step`.
+    /// Like [`ActionRun::perform_step`], but `place` performs a window placement. Use it to place
+    /// a window other than the focused one, such as one that you captured earlier.
     pub fn perform_step_with_placement(
         &self,
         id: u64,
-        check: Option<&dyn Fn() -> bool>,
+        check: &dyn Fn() -> bool,
         place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
     ) -> Result<(), DispatchError> {
         self.perform_native_step(id, check, |main, request| {
@@ -63,17 +56,15 @@ impl ActionRun {
     fn perform_native_step(
         &self,
         id: u64,
-        check: Option<&dyn Fn() -> bool>,
+        check: &dyn Fn() -> bool,
         place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
     ) -> Result<(), DispatchError> {
         let main = MainThreadMarker::new();
-        let on_main_thread = Some(main.is_some());
-
-        let method = self.take_native_step(id, on_main_thread, check.is_some())?;
+        let method = self.take_native_step(id, main.is_some())?;
         let result = execute(
             main,
             method,
-            || check.is_some_and(|check| catch_unwind(AssertUnwindSafe(check)).unwrap_or(false)),
+            || catch_unwind(AssertUnwindSafe(check)).unwrap_or(false),
             place,
         );
         self.finish_native_step(id, result);
@@ -84,7 +75,7 @@ impl ActionRun {
 fn execute(
     main: Option<MainThreadMarker>,
     method: Method,
-    check: impl FnMut() -> bool,
+    mut check: impl FnMut() -> bool,
     place: impl FnOnce(MainThreadMarker, &PlacementRequest) -> ActionResult,
 ) -> ActionResult {
     const KEY_POST_FAILURE: &str = "Failed to post key stroke event";
@@ -120,6 +111,11 @@ fn execute(
             require_main(),
             desktop_applications::macos::ApplicationControl::Terminate,
             check,
+        ),
+        _ if !check() => failure(
+            ErrorCode::InternalError,
+            "The host refused the window operation",
+            None,
         ),
         Method::WindowPlacement { request } => place(require_main(), &request),
         _ => {
@@ -179,7 +175,7 @@ fn window_result(result: Result<(), Error>, display: Option<DisplayTarget>) -> A
 mod tests {
     use super::*;
     use crate::macos::AdvanceOutcome;
-    use crate::{ExecutionError, Method, Permission, Platform, SkipReason, Step};
+    use crate::{ExecutionError, Method, Permission, SkipReason, Step};
 
     fn step(method: Method, is_fallback: bool) -> Step {
         Step {
@@ -190,12 +186,14 @@ mod tests {
 
     #[test]
     fn a_panicking_proceed_check_stages_a_recordable_failure() {
-        let run = ActionRun::from_draft(
-            br#"{"kind":"action.keyboard.shortcut","input":"cmd+c"}"#,
-            Platform::Macos,
-        );
+        let run = ActionRun::from_steps(vec![step(
+            Method::KeyboardShortcut {
+                value: "cmd+c".into(),
+            },
+            false,
+        )]);
         let first = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
-        run.perform_step(first.id, Some(&|| panic!("host check failed")))
+        run.perform_step(first.id, &|| panic!("host check failed"))
             .unwrap();
         assert!(
             run.advance(first.id, AdvanceOutcome::Commit)
@@ -212,18 +210,15 @@ mod tests {
     fn current_step_survives_rejected_advances_and_keeps_its_native_result() {
         use AdvanceOutcome::{Begin, Commit, Denied, DispatchFailed};
 
-        let run = ActionRun::from_steps(
-            vec![
-                step(Method::WindowClose {}, false),
-                step(Method::WindowMinimize {}, true),
-                step(Method::HideFrontmostApplication {}, true),
-            ],
-            Platform::Macos,
-        );
+        let run = ActionRun::from_steps(vec![
+            step(Method::WindowClose {}, false),
+            step(Method::WindowMinimize {}, true),
+            step(Method::HideFrontmostApplication {}, true),
+        ]);
         let skipped = ActionResult::Skipped {
             skip_reason: SkipReason::NoFocusedWindow,
         };
-        let dispatch = |id| run.perform_step(id, Some(&|| false));
+        let dispatch = |id| run.perform_step(id, &|| false);
         let invalid = Err(ExecutionError::InvalidStep);
 
         assert!(matches!(run.outcome(), Err(ExecutionError::NotFinished)));
@@ -235,10 +230,10 @@ mod tests {
         assert_eq!(run.advance(1, Commit), invalid);
         assert_eq!(run.advance(1, Denied(Permission::Automation)), invalid);
         assert!(matches!(dispatch(2), Err(DispatchError::InvalidStep)));
-        assert!(matches!(dispatch(1), Err(DispatchError::Unavailable(_))));
+        assert!(matches!(dispatch(1), Err(DispatchError::NotMainThread)));
         // Consume the exact method without invoking a native effect.
         assert!(matches!(
-            run.take_native_step(1, Some(true), false),
+            run.take_native_step(1, true),
             Ok(Method::WindowClose {})
         ));
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
@@ -252,7 +247,7 @@ mod tests {
         assert_eq!(run.advance(1, Commit).unwrap().unwrap().id, 2);
         assert_eq!(run.advance(1, Commit), invalid);
         assert!(matches!(dispatch(1), Err(DispatchError::InvalidStep)));
-        assert!(matches!(dispatch(2), Err(DispatchError::Unavailable(_))));
+        assert!(matches!(dispatch(2), Err(DispatchError::NotMainThread)));
         assert_eq!(
             run.advance(2, Denied(Permission::Accessibility))
                 .unwrap()
@@ -261,7 +256,7 @@ mod tests {
             3
         );
         assert!(matches!(dispatch(2), Err(DispatchError::InvalidStep)));
-        assert!(matches!(dispatch(3), Err(DispatchError::Unavailable(_))));
+        assert!(matches!(dispatch(3), Err(DispatchError::NotMainThread)));
         assert!(run.advance(3, DispatchFailed).unwrap().is_none());
         assert_eq!(run.advance(0, Begin), invalid);
         assert_eq!(run.advance(3, Commit), invalid);
@@ -335,7 +330,7 @@ mod tests {
                 Some(-1743),
             ),
         ] {
-            let run = ActionRun::for_action(&action, Platform::Macos);
+            let run = ActionRun::for_action(&action);
             let primary = run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap();
             assert!(matches!(
                 run.take_subprocess_step(primary.id),
@@ -399,30 +394,27 @@ mod tests {
     }
 
     #[test]
-    fn workspace_step_requires_a_check_and_preserves_the_claim_on_rejection() {
-        let run = ActionRun::from_steps(
-            vec![step(
-                Method::OpenFolder {
-                    value: "  /fixture  ".into(),
-                },
-                false,
-            )],
-            Platform::Macos,
-        );
+    fn workspace_step_requires_the_main_thread_and_stays_outstanding_without_it() {
+        let run = ActionRun::from_steps(vec![step(
+            Method::OpenFolder {
+                value: "  /fixture  ".into(),
+            },
+            false,
+        )]);
         assert_eq!(
             run.advance(0, AdvanceOutcome::Begin).unwrap().unwrap().id,
             1
         );
         assert!(matches!(
-            run.take_native_step(1, Some(true), false),
-            Err(DispatchError::InvalidStep)
+            run.take_native_step(1, false),
+            Err(DispatchError::NotMainThread)
         ));
-        let method = run.take_native_step(1, Some(true), true);
+        let method = run.take_native_step(1, true);
         assert!(matches!(method, Ok(Method::OpenFolder { value }) if value == "/fixture"));
         run.finish_native_step(1, ActionResult::success());
         assert!(run.advance(1, AdvanceOutcome::Commit).unwrap().is_none());
         assert!(matches!(
-            run.perform_step(1, Some(&|| false)),
+            run.perform_step(1, &|| false),
             Err(DispatchError::InvalidStep)
         ));
     }
@@ -441,7 +433,6 @@ mod tests {
                     )
                 })
                 .collect(),
-            Platform::Macos,
         );
         let advance = |id| run.advance(id, AdvanceOutcome::Commit);
         assert_eq!(
@@ -449,11 +440,11 @@ mod tests {
             1
         );
         assert!(matches!(
-            run.perform_step(1, Some(&|| false)),
+            run.perform_step(1, &|| false),
             Err(DispatchError::InvalidStep)
         ));
         assert!(matches!(
-            run.take_application_launch(1, Some(true)),
+            run.take_application_launch(1, true),
             Ok(Method::LaunchApplication { value }) if value == "First"
         ));
         let first = run.native_completion(1);
@@ -462,7 +453,7 @@ mod tests {
         assert!(!first.finish(ActionResult::success()));
         assert_eq!(advance(1).unwrap().unwrap().id, 2);
         assert!(matches!(
-            run.take_application_launch(2, Some(true)),
+            run.take_application_launch(2, true),
             Ok(Method::LaunchApplication { value }) if value == "Second"
         ));
         assert!(!first.finish(ActionResult::success()));

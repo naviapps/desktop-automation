@@ -12,8 +12,18 @@ fn catalog_previews_match_sample_requests_on_each_platform() {
             .parameter
             .as_ref()
             .map(|p| p.example_input.clone());
-        let action = ActionRequest::new(entry.name, input).unwrap();
         for platform in [Platform::Macos, Platform::Windows] {
+            // The examples of the catalog are macOS names and paths.
+            let input = match (entry.name, platform) {
+                (ActionKind::LaunchApplication, Platform::Windows) => {
+                    Some(ActionInput::String(r"C:\Windows\notepad.exe".into()))
+                }
+                (ActionKind::OpenFolder, Platform::Windows) => {
+                    Some(ActionInput::String(r"C:\Windows".into()))
+                }
+                _ => input.clone(),
+            };
+            let action = ActionRequest::new(entry.name, input).unwrap();
             let preview = Plan::for_kind(entry.name, platform);
             assert_eq!(preview, Plan::for_action(&action, platform));
             assert_eq!(
@@ -215,7 +225,6 @@ fn supplied_macos_editing_key_rejects_a_non_lowercase_letter_before_permissions(
     let mut run = ActionExecution::from_steps(steps, Platform::Macos);
     let (_, step) = run.next_step().unwrap().unwrap();
     assert!(matches!(step.method, Method::InvalidInput { .. }));
-    assert_eq!(run.pending_permission_hints(), Some([].as_slice()));
     assert_eq!(run.macos_prerequisites(&step).count(), 0);
 }
 
@@ -288,7 +297,6 @@ fn executable_metadata_uses_target_keyboard_validation_without_native_effects() 
                 run.next_step().unwrap().unwrap().1.method,
                 Method::InvalidInput { .. }
             ));
-            assert_eq!(run.pending_permission_hints(), Some([].as_slice()));
         }
     }
     let unsupported = ActionRequest::new(ActionKind::SleepSystem, None).unwrap();
@@ -627,12 +635,28 @@ fn windows_shell_actions_select_native_toggle_or_documented_shortcuts() {
     assert!(show_desktop.metadata.is_executable);
     assert!(show_desktop.metadata.permissions.primary.is_empty());
     for (kind, key_code, modifiers) in [
-        (ActionKind::ShowWindowOverview, 0x09, 1),
-        (ActionKind::ShowNotificationCenter, 0x4e, 1),
-        (ActionKind::SwitchToNextVirtualDesktop, 0x27, 9),
-        (ActionKind::SwitchToPreviousVirtualDesktop, 0x25, 9),
-        (ActionKind::CaptureScreenFull, 0x2c, 1),
-        (ActionKind::CaptureScreenSelection, 0x53, 3),
+        (ActionKind::ShowWindowOverview, 0x09, ModifierFlags::META),
+        (
+            ActionKind::ShowNotificationCenter,
+            0x4e,
+            ModifierFlags::META,
+        ),
+        (
+            ActionKind::SwitchToNextVirtualDesktop,
+            0x27,
+            ModifierFlags::META | ModifierFlags::CONTROL,
+        ),
+        (
+            ActionKind::SwitchToPreviousVirtualDesktop,
+            0x25,
+            ModifierFlags::META | ModifierFlags::CONTROL,
+        ),
+        (ActionKind::CaptureScreenFull, 0x2c, ModifierFlags::META),
+        (
+            ActionKind::CaptureScreenSelection,
+            0x53,
+            ModifierFlags::META | ModifierFlags::SHIFT,
+        ),
     ] {
         let action = ActionRequest::new(kind, None).unwrap();
         let plan = Plan::for_action(&action, Platform::Windows);
@@ -700,7 +724,10 @@ fn workspace_validation_is_shared_without_rewriting_saved_input() {
 
 #[test]
 fn workspace_wire_plans_keep_saved_values_and_project_executable_inputs() {
-    for platform in [Platform::Macos, Platform::Windows] {
+    for (platform, folder, application) in [
+        (Platform::Macos, "/Applications", "com.example.App"),
+        (Platform::Windows, r"D:\Example", r"D:\Example\App.exe"),
+    ] {
         for (kind, input, method, expected) in [
             (
                 ActionKind::OpenURL,
@@ -728,15 +755,15 @@ fn workspace_wire_plans_keep_saved_values_and_project_executable_inputs() {
             ),
             (
                 ActionKind::OpenFolder,
-                "  /Applications  ",
+                &format!("  {folder}  "),
                 "open-folder",
-                "/Applications",
+                folder,
             ),
             (
                 ActionKind::LaunchApplication,
-                "  com.example.App  ",
+                &format!("  {application}  "),
                 "launch-application",
-                "com.example.App",
+                application,
             ),
             (
                 ActionKind::RunShortcut,
@@ -781,14 +808,20 @@ fn text_action_from_wire(kind: ActionKind, input: &str) -> ActionRequest {
 
 #[test]
 fn workspace_plans_normalize_once_and_preserve_non_whitespace_unicode() {
-    use desktop_actions::Step;
-    for platform in [Platform::Macos, Platform::Windows] {
+    for (platform, folder, application) in [
+        (Platform::Macos, "/Example\u{200b}", "\u{200b}Example"),
+        (
+            Platform::Windows,
+            "C:\\Example\u{200b}",
+            r"\\server\share\Example.EXE",
+        ),
+    ] {
         for method in [
             Method::OpenFolder {
-                value: " \tExample\u{200b}\n ".into(),
+                value: format!(" \t{folder}\n "),
             },
             Method::LaunchApplication {
-                value: " \t\u{200b}Example\n ".into(),
+                value: format!(" \t{application}\n "),
             },
             Method::RunShortcut {
                 value: " \t\u{200b}Example\n ".into(),
@@ -808,22 +841,45 @@ fn workspace_plans_normalize_once_and_preserve_non_whitespace_unicode() {
                 assert!(!plan.metadata.is_executable);
                 continue;
             }
-            let value = match &plan.steps[0].method {
-                Method::OpenFolder { value } => {
-                    assert_eq!(value, "Example\u{200b}");
-                    value
-                }
-                Method::LaunchApplication { value } | Method::RunShortcut { value } => {
-                    assert_eq!(value, "\u{200b}Example");
-                    value
-                }
+            match &plan.steps[0].method {
+                Method::OpenFolder { value } => assert_eq!(value, folder),
+                Method::LaunchApplication { value } => assert_eq!(value, application),
+                Method::RunShortcut { value } => assert_eq!(value, "\u{200b}Example"),
                 other => panic!("Expected a normalized workspace method, got {other:?}"),
-            };
-            assert!(
-                !value.starts_with(char::is_whitespace) && !value.ends_with(char::is_whitespace)
-            );
+            }
             assert_eq!(Plan::from_steps(plan.steps.clone(), platform), plan);
         }
+    }
+}
+
+#[test]
+fn paths_must_suit_the_platform_of_the_plan() {
+    use ActionKind::{LaunchApplication, OpenFolder};
+
+    for (platform, kind, value, expected) in [
+        (Platform::Macos, OpenFolder, "~/Documents", true),
+        (Platform::Macos, OpenFolder, "Documents", false),
+        (Platform::Macos, OpenFolder, r"C:\Users", false),
+        (Platform::Macos, LaunchApplication, "Safari", true),
+        (Platform::Windows, OpenFolder, "C:/Users", true),
+        (Platform::Windows, OpenFolder, r"\\server\share", true),
+        (Platform::Windows, OpenFolder, r"C:Users", false),
+        (Platform::Windows, OpenFolder, r"\Users", false),
+        (Platform::Windows, OpenFolder, "/Applications", false),
+        (Platform::Windows, LaunchApplication, "Safari", false),
+        (Platform::Windows, LaunchApplication, "notepad.exe", false),
+        (Platform::Windows, LaunchApplication, r"C:\notes.txt", false),
+    ] {
+        let action = text_action_from_wire(kind, value);
+        assert_eq!(
+            Plan::is_action_executable(&action, platform),
+            expected,
+            "{value} on {platform:?}"
+        );
+        assert_eq!(
+            Plan::for_action(&action, platform).metadata.is_executable,
+            expected
+        );
     }
 }
 
@@ -837,7 +893,7 @@ fn custom_plans_reject_foreign_native_methods_before_claiming_any_step() {
                 Method::ToggleDesktop {},
                 Method::WindowsPhysicalKey {
                     usage: 4,
-                    modifiers: 0,
+                    modifiers: ModifierFlags::NONE,
                 },
             ],
         ),
@@ -891,15 +947,15 @@ fn custom_plans_reject_foreign_native_methods_before_claiming_any_step() {
 
 #[test]
 fn workspace_wire_plans_keep_distinct_utf8_path_spellings() {
-    for platform in [Platform::Macos, Platform::Windows] {
+    for (platform, folders) in [
+        (Platform::Macos, ["/tmp/caf\u{e9}", "/tmp/cafe\u{301}"]),
+        (Platform::Windows, ["C:\\caf\u{e9}", "C:\\cafe\u{301}"]),
+    ] {
         for (kind, method, spellings) in [
             (
                 ActionKind::OpenFolder,
                 "open-folder",
-                [
-                    ("/tmp/caf\u{e9}", "/tmp/caf\u{e9}"),
-                    ("/tmp/cafe\u{301}", "/tmp/cafe\u{301}"),
-                ],
+                folders.map(|folder| (folder, folder)),
             ),
             (
                 ActionKind::OpenURL,

@@ -1,6 +1,4 @@
-use desktop_actions::{
-    ActionInput, CodecErrorCode, InputDescriptor, InputParameter, InputShape, catalog,
-};
+use desktop_actions::{ActionDescriptor, ActionInput, CodecErrorCode, InputShape, catalog};
 
 #[test]
 fn tagged_inputs_reject_missing_null_malformed_duplicate_and_unknown_fields() {
@@ -53,75 +51,30 @@ fn tagged_inputs_normalize_text_and_window_values_without_losing_identity() {
 }
 
 #[test]
-fn parameter_metadata_normalizes_labels_with_the_existing_swift_whitespace_contract() {
-    let parameter = InputParameter::decode(
-        br#"{"name":" \u200burl\u200b ","description":"\u0085URL string.\t","exampleInput":{"shape":"string","value":" \u200bapp\u200b "}}"#,
-    )
-    .unwrap();
-    assert_eq!(parameter.name, "url");
-    assert_eq!(parameter.description, "URL string.");
-    assert_eq!(
-        parameter.example_input,
-        ActionInput::String("\u{200b}app\u{200b}".into())
-    );
-
-    for bad in [
-        r#"["url","Description",{"shape":"string","value":"text"}]"#,
-        r#"{"name":"\u200b","description":"Description","exampleInput":{"shape":"string","value":"text"}}"#,
-        r#"{"name":"url","description":" \t","exampleInput":{"shape":"string","value":"text"}}"#,
-        r#"{"name":"url","description":"Description","exampleInput":{"shape":"string","value":" "}}"#,
-        r#"{"name":"url","description":"Description","exampleInput":null}"#,
-        r#"{"name":"url","name":"other","description":"Description","exampleInput":{"shape":"string","value":"text"}}"#,
-        r#"{"name":"url","description":"Description","exampleInput":{"shape":"string","value":"text"},"metadata":{}}"#,
-    ] {
-        assert_eq!(
-            InputParameter::decode(bad.as_bytes()).unwrap_err().code,
-            CodecErrorCode::InvalidData,
-            "{bad}"
-        );
-    }
-}
-
-#[test]
-fn descriptors_require_an_object_parameter_only_for_matching_input_shapes() {
-    let none = InputDescriptor::decode(br#"{"shape":"none"}"#).unwrap();
-    assert_eq!(none.shape, InputShape::None);
-    assert!(none.parameter.is_none());
-
-    let param = r#"{"name":" label ","description":"Description","exampleInput":{"shape":"string","value":" example "}}"#;
-    let descriptor =
-        InputDescriptor::decode(format!(r#"{{"shape":"string","parameter":{param}}}"#).as_bytes())
-            .unwrap();
-    assert_eq!(
-        descriptor.parameter.unwrap(),
-        InputParameter::decode(param.as_bytes()).unwrap()
-    );
-    for bad in [
-        format!(r#"{{"shape":"none","parameter":{param}}}"#),
-        format!(r#"{{"shape":"window-placement","parameter":{param}}}"#),
-        format!(r#"{{"shape":"window-move","parameter":{param}}}"#),
-        format!(r#"{{"shape":"string","parameter":{param},"parameter":{param}}}"#),
-        r#"["none"]"#.into(),
-        r#"{"shape":"none","parameter":null}"#.into(),
-        r#"{"shape":"string","parameter":null}"#.into(),
-        r#"{"shape":"string"}"#.into(),
-        r#"{"shape":"string","parameter":["label","Description",{"shape":"string","value":"text"}]}"#.into(),
-        r#"{"shape":"none","metadata":{}}"#.into(),
-    ] {
-        assert_eq!(
-            InputDescriptor::decode(bad.as_bytes()).unwrap_err().code,
-            CodecErrorCode::InvalidData,
-            "{bad}"
-        );
-    }
-}
-
-#[test]
-fn catalog_input_descriptors_round_trip_through_the_shared_metadata_codec() {
+fn catalog_examples_match_their_actions_and_every_entry_keeps_its_saved_form() {
     for entry in catalog() {
-        let descriptor = &entry.input_descriptor;
-        let wire = serde_json::to_vec(descriptor).unwrap();
-        assert_eq!(&InputDescriptor::decode(&wire).unwrap(), descriptor);
+        let input = &entry.input_descriptor;
+        assert_eq!(
+            input
+                .parameter
+                .as_ref()
+                .map_or(InputShape::None, |parameter| parameter
+                    .example_input
+                    .shape()),
+            input.shape
+        );
+        if let Some(parameter) = &input.parameter {
+            for label in [&parameter.name, &parameter.description] {
+                assert!(!label.is_empty() && label.trim() == label, "{label:?}");
+            }
+            let example = parameter.example_input.clone();
+            assert_eq!(example.clone().normalized().unwrap(), example);
+        }
+        let saved = serde_json::to_string(entry).unwrap();
+        assert_eq!(
+            &serde_json::from_str::<ActionDescriptor>(&saved).unwrap(),
+            entry
+        );
     }
 }
 

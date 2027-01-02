@@ -65,7 +65,7 @@ fn apple_script_number(stderr: &[u8]) -> Option<i64> {
     number.parse().ok()
 }
 
-/// Single-use control for one child process. Create a new control for each request.
+/// Runs one child process and can cancel it from another thread. Create one for each child.
 pub struct Control {
     queue: Queue,
     cancelled: AtomicBool,
@@ -73,7 +73,7 @@ pub struct Control {
 }
 
 impl Control {
-    /// Allocates a control without launching a child.
+    /// Creates a control. It starts no child.
     pub fn new() -> io::Result<Self> {
         let queue = Queue::new()?;
         queue.change(
@@ -89,7 +89,7 @@ impl Control {
         })
     }
 
-    /// Cancels the pending or running child without waiting for its exit.
+    /// Cancels the child, or keeps it from starting. This does not wait for its end.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
         let _ = self.queue.change(
@@ -100,8 +100,8 @@ impl Control {
         );
     }
 
-    /// Runs on a blocking worker and reaps the child before returning.
-    /// Returns `None` for an invalid request or an already-used control.
+    /// Runs a child and waits for its end. Use a worker thread. The result is `None` if the request
+    /// is invalid or the control has run a child before.
     pub fn run(&self, mut request: Request) -> Option<Outcome> {
         if !request.valid() || self.admitted.swap(true, Ordering::AcqRel) {
             return None;
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn a_live_child_respects_the_deadline_even_after_its_capture_closes() {
         let timeout = Duration::from_millis(50);
-        let request = Request::shortcuts("/bin/sleep", 32, timeout);
+        let request = Request::list_shortcuts("/bin/sleep", 32, timeout);
         for capture_open in [true, false] {
             let control = Control::new().unwrap();
             let (mut child, pipe) = Child::spawn(

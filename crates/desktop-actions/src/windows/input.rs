@@ -17,7 +17,7 @@ pub enum InputError {
     ConflictingState,
 }
 
-const MODIFIER_KEYS: [(u16, u16); 4] = [
+const MODIFIER_KEYS: [(ModifierFlags, u16); 4] = [
     (ModifierFlags::META, 0x5b),
     (ModifierFlags::CONTROL, 0xa2),
     (ModifierFlags::ALT, 0xa4),
@@ -37,24 +37,24 @@ pub struct Transaction {
 /// exactly one down edge and one up edge.
 pub fn transaction(
     key: Key,
-    modifiers: u16,
-    held: u16,
+    modifiers: ModifierFlags,
+    held: ModifierFlags,
     key_down: bool,
 ) -> Result<Transaction, InputError> {
-    if modifiers & !15 != 0
+    if modifiers.contains(ModifierFlags::FUNCTION)
         || MODIFIER_KEYS
             .iter()
-            .any(|(flag, vk)| key == Key::Virtual(*vk) && modifiers & flag != 0)
+            .any(|&(flag, vk)| key == Key::Virtual(vk) && modifiers.contains(flag))
     {
         return Err(InputError::InvalidModifiers);
     }
-    if held & !modifiers != 0 || key_down {
+    if !modifiers.contains(held) || key_down {
         return Err(InputError::ConflictingState);
     }
     let mut edges = [Edge { key, up: false }; MAX_EDGES];
     let mut modifiers_pressed = 0;
     for (flag, vk) in MODIFIER_KEYS {
-        if modifiers & flag != 0 && held & flag == 0 {
+        if modifiers.contains(flag) && !held.contains(flag) {
             edges[modifiers_pressed].key = Key::Virtual(vk);
             modifiers_pressed += 1;
         }
@@ -158,18 +158,22 @@ pub fn scan(usage: u16) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const NONE: ModifierFlags = ModifierFlags::NONE;
+    const SHIFT: ModifierFlags = ModifierFlags::SHIFT;
+    const CONTROL: ModifierFlags = ModifierFlags::CONTROL;
+
     #[test]
     fn ambiguous_shortcuts_are_rejected_before_any_insertion() {
         assert_eq!(
-            transaction(Key::Virtual(0x43), 8, 2, false).err(),
+            transaction(Key::Virtual(0x43), CONTROL, SHIFT, false).err(),
             Some(InputError::ConflictingState)
         );
         assert_eq!(
-            transaction(Key::Virtual(0x43), 8, 0, true).err(),
+            transaction(Key::Virtual(0x43), CONTROL, NONE, true).err(),
             Some(InputError::ConflictingState)
         );
         assert_eq!(
-            transaction(Key::Virtual(0x43), 16, 0, false).err(),
+            transaction(Key::Virtual(0x43), ModifierFlags::FUNCTION, NONE, false).err(),
             Some(InputError::InvalidModifiers)
         );
     }
@@ -200,7 +204,8 @@ mod tests {
     }
     #[test]
     fn partial_insertion_and_partial_cleanup_progress_are_acknowledged_separately() {
-        let shortcut = || transaction(Key::Virtual(0x43), 15, 8, false).unwrap();
+        let modifiers = ModifierFlags::META | SHIFT | ModifierFlags::ALT | CONTROL;
+        let shortcut = || transaction(Key::Virtual(0x43), modifiers, CONTROL, false).unwrap();
         for accepted in 0..8 {
             let mut sent = Vec::new();
             let mut first = true;
@@ -247,7 +252,7 @@ mod tests {
     fn repeated_main_key_and_modifier_are_rejected() {
         for (flag, vk) in MODIFIER_KEYS {
             assert_eq!(
-                transaction(Key::Virtual(vk), flag, 0, false).err(),
+                transaction(Key::Virtual(vk), flag, NONE, false).err(),
                 Some(InputError::InvalidModifiers)
             );
         }

@@ -394,7 +394,7 @@ pub(super) fn close_windows(
     context.focus(secondary)?;
     let stale = context.target_action(&captured, "action.window.close", None)?;
     require(
-        matches!(stale.final_result(), ActionResult::Failure { error } if error.spec().code == ErrorCode::NativeFailed),
+        matches!(stale.final_result(), ActionResult::Failure { error } if error.spec().code == ErrorCode::TargetChanged),
         "A different window in the same process was treated as the captured target.",
     )?;
     require(

@@ -1,7 +1,6 @@
 use crate::ActionKind;
 
-/// Consumer controls are distinct from physical keyboard positions. In particular,
-/// macOS NX key types must never be sent as ordinary CG keyboard key codes.
+/// A media, volume or brightness key. Its codes are not those of ordinary keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemKey {
     /// Raise the volume.
@@ -36,7 +35,7 @@ impl SystemKey {
             _ => return None,
         })
     }
-    /// NX_KEYTYPE_* values from IOKit/hidsystem/ev_keymap.h.
+    /// The `NX_KEYTYPE_*` value for a system-defined event on macOS. It is not a virtual key code.
     pub fn macos_code(self) -> u16 {
         match self {
             Self::VolumeUp => 0,
@@ -49,8 +48,8 @@ impl SystemKey {
             Self::BrightnessDown => 3,
         }
     }
-    /// VK_VOLUME_* and VK_MEDIA_* values. Windows has no corresponding standard
-    /// brightness virtual key; absence must remain an explicit adapter limitation.
+    /// The `VK_VOLUME_*` or `VK_MEDIA_*` virtual key on Windows, or `None` for brightness, which
+    /// has no virtual key.
     pub fn windows_virtual_key(self) -> Option<u16> {
         Some(match self {
             Self::VolumeUp => 0xaf,

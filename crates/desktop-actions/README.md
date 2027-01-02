@@ -6,7 +6,7 @@ URL, launching an application or placing a window.
 - **One catalog.** 39 actions, each with a stable identifier, the input it takes, examples and
   whether it is destructive. Build a picker from it, or pass it to an automation tool.
 - **Checked before it runs.** A plan shows the steps, permissions and problems of an action without
-  touching the desktop.
+  touching the desktop. Its steps are alternatives, tried in order until one succeeds.
 - **Your rules.** The crate never asks for a permission or decides on its own to act. Your
   application approves each step and gets a report of every attempt.
 
@@ -77,17 +77,16 @@ Some actions need the main thread, a worker or a permission, so your application
 
 ```rust,ignore
 use desktop_actions::macos::{ActionRun, AdvanceOutcome, Dispatch, subprocess::Control};
-use desktop_actions::{ActionRequest, ExecutionError, Platform};
+use desktop_actions::{ActionRequest, ExecutionError};
 
 /// Call this on the main thread, after the user has granted the permissions of the plan.
 fn run(action: &ActionRequest) -> Result<(), ExecutionError> {
-    let run = ActionRun::for_action(action, Platform::Macos);
+    let run = ActionRun::for_action(action);
     let mut next = run.advance(0, AdvanceOutcome::Begin)?;
     while let Some(step) = next {
         let started = match step.dispatch {
-            Dispatch::Host => Ok(()),
             Dispatch::Native | Dispatch::MainThread | Dispatch::Editing => {
-                run.perform_step(step.id, Some(&|| true))
+                run.perform_step(step.id, &|| true)
             }
             // Use a worker thread in an application with a user interface.
             Dispatch::Subprocess => {
@@ -108,8 +107,8 @@ fn run(action: &ActionRequest) -> Result<(), ExecutionError> {
 ```
 
 `StepInfo::prerequisites` lists what a step needs. If the user denies a permission, advance with
-`AdvanceOutcome::Denied` and the run tries a fallback, if there is one. `system_events::begin` starts
-System Events for the steps that need it.
+`AdvanceOutcome::Denied` and the run tries a fallback, if there is one. To cancel an action, drop its
+run. `system_events::begin` starts System Events for the steps that need it.
 
 The macOS module also has `GlobalHotKey` for a system-wide shortcut, `key_display_text` for the label
 of a key in the current layout, and `subprocess::Request::shortcuts` for the names of the user's
@@ -119,7 +118,7 @@ shortcuts.
 
 An action succeeds when the system or application accepts the request. The effect can follow later,
 and an application can ask to save before it closes a window. `Capabilities` in the catalog says
-which actions are destructive and which are safe to repeat.
+which actions can change or interrupt the user's work and which are safe to repeat.
 
 ## Saved requests
 
@@ -132,8 +131,8 @@ An envelope has a version and an action:
 }
 ```
 
-Unknown actions, unknown fields and inputs of the wrong form are errors. Pass the original bytes to
-the decoder, so it can also find duplicate fields.
+Unknown actions, unknown fields and inputs of the wrong form are errors. `ActionRequest` also
+implements the Serde traits, to be part of a larger saved value.
 
 ## License
 

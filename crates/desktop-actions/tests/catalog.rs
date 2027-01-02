@@ -1,4 +1,4 @@
-use desktop_actions::{ActionKind, Capabilities, InputShape, RetryBehavior, catalog};
+use desktop_actions::{ActionKind, InputShape, RetryBehavior, catalog};
 
 #[test]
 fn catalog_keeps_canonical_action_identifiers_and_order() {
@@ -118,8 +118,9 @@ fn catalog_capabilities_describe_the_effect_and_its_retry_safety() {
 
     for descriptor in catalog() {
         let kind = descriptor.name;
-        let expected = Capabilities {
-            requires_frontmost_application: matches!(
+        let capabilities = descriptor.capabilities;
+        let expected = [
+            matches!(
                 kind,
                 Copy | Paste
                     | Cut
@@ -131,7 +132,7 @@ fn catalog_capabilities_describe_the_effect_and_its_retry_safety() {
                     | QuitFrontmostApplication
                     | KeyboardShortcut
             ),
-            requires_focused_window: matches!(
+            matches!(
                 kind,
                 WindowPlacement
                     | WindowMove
@@ -139,32 +140,40 @@ fn catalog_capabilities_describe_the_effect_and_its_retry_safety() {
                     | ToggleFocusedWindowFullScreen
                     | CloseForegroundWindow
             ),
-            requires_interactive_selection: matches!(
-                kind,
-                CaptureScreenSelection | CaptureScreenWindow
-            ),
-            is_destructive: matches!(
+            matches!(kind, CaptureScreenSelection | CaptureScreenWindow),
+            matches!(
                 kind,
                 Paste
                     | Cut
                     | Undo
                     | Redo
                     | QuitFrontmostApplication
+                    | KeyboardShortcut
+                    | RunShortcut
                     | LockScreen
                     | SleepSystem
                     | ToggleAppearance
                     | CloseForegroundWindow
             ),
-            retry_behavior: match kind {
-                Copy | SelectAll | FindInApp => RetryBehavior::ContextDependent,
-                HideFrontmostApplication | LaunchApplication | WindowPlacement => {
-                    RetryBehavior::Safe
-                }
-                _ => RetryBehavior::Unsafe,
-            },
+        ];
+        let retry_behavior = match kind {
+            Copy | SelectAll | FindInApp => RetryBehavior::ContextDependent,
+            HideFrontmostApplication | LaunchApplication | WindowPlacement => RetryBehavior::Safe,
+            _ => RetryBehavior::Unsafe,
         };
         assert_eq!(
-            descriptor.capabilities, expected,
+            [
+                capabilities.requires_frontmost_application,
+                capabilities.requires_focused_window,
+                capabilities.requires_interactive_selection,
+                capabilities.is_destructive,
+            ],
+            expected,
+            "{}",
+            descriptor.identifier
+        );
+        assert_eq!(
+            capabilities.retry_behavior, retry_behavior,
             "{}",
             descriptor.identifier
         );

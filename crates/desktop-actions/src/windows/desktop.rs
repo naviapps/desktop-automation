@@ -1,7 +1,7 @@
 use crate::windows::input::{self, Edge, InputError, Key};
 use crate::{
     ActionError, ActionExecution, ActionExecutionReport, ActionRequest, ActionResult, ErrorCode,
-    ErrorSpec, Method, Platform, SkipReason,
+    ErrorSpec, Method, ModifierFlags, Platform, SkipReason,
 };
 use desktop_applications::windows as applications;
 use desktop_applications::{ApplicationSnapshot, ProcessIdentity};
@@ -61,9 +61,14 @@ fn window_failure(error: Error) -> ActionResult {
             "Requested window or display is unavailable",
             None,
         ),
-        Error::InvalidInput | Error::Unsupported => failure(
+        Error::InvalidInput => failure(
             ErrorCode::InvalidInput,
             "Invalid window operation input",
+            None,
+        ),
+        Error::Unsupported => failure(
+            ErrorCode::UnsupportedAction,
+            "The window does not support this operation",
             None,
         ),
         Error::PermissionDenied => {
@@ -106,7 +111,7 @@ fn application_failure(error: applications::Error) -> ActionResult {
             failure(ErrorCode::NotFound, "Application is unavailable", None)
         }
         applications::Error::TargetChanged => failure(
-            ErrorCode::NativeFailed,
+            ErrorCode::TargetChanged,
             "Application process identity changed",
             None,
         ),
@@ -129,47 +134,30 @@ impl From<applications::Error> for EffectFailure {
     }
 }
 
-/// No input, windows or processes are touched if cancellation is already set.
-/// Cancellation cannot undo an OS request that has already been accepted.
+/// Runs an action on the window that is in front when each step starts.
+///
+/// Set `cancelled` from another thread to stop before the next effect. The result is then `None`.
+/// An effect that Windows has accepted stays. Windows can wait for other applications, so use a
+/// worker thread.
 pub fn execute(action: &ActionRequest, cancelled: &AtomicBool) -> Option<ActionExecutionReport> {
     execute_with_target(action, cancelled, None)
 }
 
-/// Execute only while the captured application and foreground window still match.
-/// Hosts capture both before queuing work and retain ownership of target transitions
-/// between actions. This does not make SendInput atomic with foreground changes.
-/// Cancellation returns None; a changed or incomplete target produces a failed report.
-pub fn execute_for_target(
-    action: &ActionRequest,
-    cancelled: &AtomicBool,
-    application: &ApplicationSnapshot,
-    window: &Window,
-) -> Option<ActionExecutionReport> {
-    execute_with_target(
-        action,
-        cancelled,
-        Some(Target {
-            application,
-            window: window.into(),
-        }),
-    )
-}
-
-/// An owned foreground window and process identity captured before queuing effects.
-#[derive(Clone)]
+/// The window and the application that were in front at some moment, to run an action on them and
+/// on nothing else.
+#[derive(Debug, Clone)]
 pub struct ForegroundTarget {
     application: ApplicationSnapshot,
     window: WindowIdentity,
 }
 
 impl ForegroundTarget {
-    /// Capture a stable foreground observation without requesting an effect.
+    /// Captures what is in front now, or `None` if that is changing or cannot be identified.
     pub fn capture() -> Option<Self> {
         Self::capture_matching(None)
     }
 
-    /// Capture the foreground target only if it belongs to the observed process.
-    /// A process ID alone does not identify a particular window or process lifetime.
+    /// Like [`ForegroundTarget::capture`], but only if the window belongs to a process.
     pub fn capture_for_process(process: u32) -> Option<Self> {
         Self::capture_matching(Some(process))
     }
@@ -188,12 +176,12 @@ impl ForegroundTarget {
         })
     }
 
-    /// Process creation identity associated with this captured window.
+    /// The process of the window.
     pub fn process_identity(&self) -> ProcessIdentity {
         self.application.identity
     }
 
-    /// Executable path observed when this foreground target was captured.
+    /// The path of the executable of the process.
     pub fn executable(&self) -> &str {
         &self
             .application
@@ -203,7 +191,11 @@ impl ForegroundTarget {
             .value
     }
 
-    /// Execute using the existing captured-target check at each native effect.
+    /// Runs an action like [`execute`](super::execute), but only while the target is in front.
+    ///
+    /// Every effect checks the target first. If another window has come to the front, the action
+    /// fails with [`ErrorCode::TargetChanged`]. Windows can still change the front window between
+    /// the check and the effect.
     pub fn execute(
         &self,
         action: &ActionRequest,
@@ -228,7 +220,7 @@ struct Target<'a> {
 
 fn target_changed() -> ActionResult {
     failure(
-        ErrorCode::NativeFailed,
+        ErrorCode::TargetChanged,
         "Foreground target changed before the operation",
         None,
     )
@@ -323,7 +315,7 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
             post(Key::Virtual(*key_code), *modifiers, cancelled, target)
         }
         Method::SystemKey { code } if (1..=254).contains(code) => {
-            post(Key::Virtual(*code), 0, cancelled, target)
+            post(Key::Virtual(*code), ModifierFlags::NONE, cancelled, target)
         }
         Method::WindowsPhysicalKey { usage, modifiers } => {
             let Some(key) = input::scan(*usage) else {
@@ -450,8 +442,8 @@ fn apply_window_effect(
         && window.process == unsafe { GetCurrentProcessId() }
     {
         return failure(
-            ErrorCode::InvalidInput,
-            "Refusing to close the executor's own window",
+            ErrorCode::UnsupportedAction,
+            "A window of the calling process is not closed",
             None,
         );
     }
@@ -480,7 +472,7 @@ fn down(code: u16) -> bool {
 }
 fn post(
     key: Key,
-    modifiers: u16,
+    modifiers: ModifierFlags,
     cancelled: &AtomicBool,
     expected: Option<Target<'_>>,
 ) -> ActionResult {
@@ -488,13 +480,6 @@ fn post(
     if let Err(error) = check_target(cancelled, expected) {
         return error;
     }
-    let foreground_changed = || {
-        failure(
-            ErrorCode::Busy,
-            "Foreground window changed before input",
-            None,
-        )
-    };
     let window = match expected.map_or_else(foreground_window, |target| Ok(target.window)) {
         Ok(window) => window,
         Err(Error::WindowNotFound) => {
@@ -519,10 +504,15 @@ fn post(
     if virtual_key == 0 {
         return unsupported();
     }
-    let held = u16::from(down(VK_LWIN) || down(VK_RWIN))
-        | (u16::from(down(VK_SHIFT)) << 1)
-        | (u16::from(down(VK_MENU)) << 2)
-        | (u16::from(down(VK_CONTROL)) << 3);
+    let held = [
+        (down(VK_LWIN) || down(VK_RWIN), ModifierFlags::META),
+        (down(VK_SHIFT), ModifierFlags::SHIFT),
+        (down(VK_MENU), ModifierFlags::ALT),
+        (down(VK_CONTROL), ModifierFlags::CONTROL),
+    ]
+    .into_iter()
+    .filter(|(down, _)| *down)
+    .fold(ModifierFlags::NONE, |held, (_, flag)| held | flag);
     let transaction = match input::transaction(key, modifiers, held, down(virtual_key)) {
         Ok(transaction) => transaction,
         Err(InputError::InvalidModifiers) => return unsupported(),
@@ -541,11 +531,7 @@ fn post(
         return cancelled_failure();
     }
     if current != Ok(window) {
-        return if expected.is_some() {
-            target_changed()
-        } else {
-            foreground_changed()
-        };
+        return target_changed();
     }
     match transaction.insert(send) {
         Ok(()) => ActionResult::success(),

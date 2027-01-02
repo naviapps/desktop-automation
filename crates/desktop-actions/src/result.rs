@@ -1,5 +1,5 @@
 use crate::serde_object::present;
-use crate::{ActionRequest, Method, Permission, PermissionHint, Plan, Platform, Step};
+use crate::{ActionRequest, CodecError, Method, Permission, PermissionHint, Plan, Platform, Step};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::collections::BTreeSet;
 
@@ -7,7 +7,8 @@ const APPLE_EVENT_NOT_PERMITTED: i64 = -1743;
 const APPLE_SCRIPT_ERROR_NUMBER: &str = "AppleScript error number";
 
 /// The category of a failed action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {
     /// The input is invalid.
@@ -16,6 +17,8 @@ pub enum ErrorCode {
     PermissionDenied,
     /// The target was not found.
     NotFound,
+    /// Another window or application has taken the place of the target.
+    TargetChanged,
     /// The target could not be opened.
     OpenFailed,
     /// A script failed.
@@ -32,17 +35,18 @@ pub enum ErrorCode {
     NativeFailed,
     /// The action exceeded its time limit.
     TimedOut,
-    /// Too many actions are running.
+    /// Too many actions are running, or the user holds keys that would change a shortcut.
     Busy,
 }
 
 impl ErrorCode {
-    /// Returns the stable error identifier used by the Serde representation.
+    /// The name in the saved form.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::InvalidInput => "invalid-input",
             Self::PermissionDenied => "permission-denied",
             Self::NotFound => "not-found",
+            Self::TargetChanged => "target-changed",
             Self::OpenFailed => "open-failed",
             Self::AppleScriptFailed => "apple-script-failed",
             Self::ScreenCaptureFailed => "screen-capture-failed",
@@ -59,7 +63,7 @@ impl ErrorCode {
 crate::serde_object::object_serde! {
     "ErrorSpec";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    /// Diagnostic input for an error factory. Optional fields may be omitted, never null.
+    /// The parts of an [`ActionError`].
     #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
     pub struct ErrorSpec {
         /// The category of the failure.
@@ -90,24 +94,28 @@ crate::serde_object::object_serde! {
     }
 }
 
-/// Validated portable failure. Native codes require the executor's platform context.
+/// Why an action failed. Its [`ErrorSpec`] has the code and the details.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct ActionError(ErrorSpec);
 impl ActionError {
     /// Checks that the optional fields suit the code.
-    pub fn new(mut spec: ErrorSpec) -> Result<Self, String> {
+    pub fn new(mut spec: ErrorSpec) -> Result<Self, CodecError> {
         if spec.code == ErrorCode::PermissionDenied {
             if spec.permission.is_none() {
-                return Err("permission-denied requires permission".into());
+                return Err(CodecError::invalid("permission-denied requires permission"));
             }
             if spec.permission != Some(Permission::Automation)
                 && spec.apple_script_error_number.is_some()
             {
-                return Err("Only Automation denial accepts an AppleScript error number".into());
+                return Err(CodecError::invalid(
+                    "Only Automation denial accepts an AppleScript error number",
+                ));
             }
         } else if spec.permission.is_some() {
-            return Err("This error code does not accept permission".into());
+            return Err(CodecError::invalid(
+                "This error code does not accept permission",
+            ));
         }
         if spec.apple_script_error_number.is_some()
             && !matches!(
@@ -115,12 +123,16 @@ impl ActionError {
                 ErrorCode::PermissionDenied | ErrorCode::AppleScriptFailed
             )
         {
-            return Err("This error code does not accept an AppleScript error number".into());
+            return Err(CodecError::invalid(
+                "This error code does not accept an AppleScript error number",
+            ));
         }
         if spec.native_code.is_some()
             && !matches!(spec.code, ErrorCode::AccessDenied | ErrorCode::NativeFailed)
         {
-            return Err("This error code does not accept a native code".into());
+            return Err(CodecError::invalid(
+                "This error code does not accept a native code",
+            ));
         }
         let message = spec.diagnostic_message.trim();
         spec.diagnostic_message = if message.is_empty() {
@@ -135,6 +147,7 @@ impl ActionError {
                     }
                 ),
                 ErrorCode::NotFound => "Not found".into(),
+                ErrorCode::TargetChanged => "Target changed".into(),
                 ErrorCode::OpenFailed => "Open failed".into(),
                 ErrorCode::AppleScriptFailed => "AppleScript failed".into(),
                 ErrorCode::ScreenCaptureFailed => "Screen capture failed".into(),
@@ -157,7 +170,8 @@ impl ActionError {
         Ok(Self(spec))
     }
 
-    /// Classifies a sanitized script failure, retaining its native AppleScript number.
+    /// The failure of a script. The number tells a denied permission from any other failure. Leave
+    /// private text out of the message.
     pub fn apple_script_failure(number: Option<i64>, message: Option<&str>) -> Self {
         let (code, permission, diagnostic_message) = if number == Some(APPLE_EVENT_NOT_PERMITTED) {
             (
@@ -166,7 +180,6 @@ impl ActionError {
                 String::new(),
             )
         } else {
-            // Preserve the macOS adapter's whitespace trimming, including the zero-width space.
             let message = message.map(|message| {
                 message.trim_matches(|character: char| {
                     character.is_whitespace() || character == '\u{200b}'
@@ -210,6 +223,12 @@ impl ActionError {
         &self.0
     }
 }
+impl std::fmt::Display for ActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.diagnostic_message)
+    }
+}
+impl std::error::Error for ActionError {}
 impl<'de> Deserialize<'de> for ActionError {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let spec = ErrorSpec::deserialize(d)?;
@@ -221,6 +240,7 @@ impl<'de> Deserialize<'de> for ActionError {
 }
 /// Why an action had nothing to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum SkipReason {
     /// No application is frontmost.
@@ -266,7 +286,7 @@ impl ActionResult {
 fn valid_duration(value: Option<f64>) -> bool {
     value.is_none_or(|v| v.is_finite() && (0.0..9_223_372_036_854_775_808.0).contains(&v))
 }
-/// One attempt at an instruction.
+/// One attempt at a step of a plan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attempt {
@@ -283,9 +303,11 @@ impl Attempt {
         is_fallback: bool,
         result: ActionResult,
         duration_seconds: Option<f64>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, CodecError> {
         if !valid_duration(duration_seconds) {
-            return Err("durationSeconds must be finite, nonnegative and below 2^63".into());
+            return Err(CodecError::invalid(
+                "durationSeconds must be finite, nonnegative and below 2^63",
+            ));
         }
         Ok(Self {
             required_permissions,
@@ -298,9 +320,17 @@ impl Attempt {
     pub fn result(&self) -> &ActionResult {
         &self.result
     }
-    /// Whether the instruction was a fallback.
+    /// Whether the step was a fallback.
     pub fn is_fallback(&self) -> bool {
         self.is_fallback
+    }
+    /// The permissions that the step needed.
+    pub fn required_permissions(&self) -> &BTreeSet<Permission> {
+        &self.required_permissions
+    }
+    /// How long the attempt took in seconds, if it was measured.
+    pub fn duration_seconds(&self) -> Option<f64> {
+        self.duration_seconds
     }
 }
 #[derive(Deserialize)]
@@ -330,7 +360,7 @@ impl<'de> Deserialize<'de> for Attempt {
         .map_err(D::Error::custom)
     }
 }
-/// Nonempty recorded outcome. The final result is derived and validated on decode.
+/// Every attempt at an action. It has at least one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionExecutionReport {
     attempts: Vec<Attempt>,
@@ -411,8 +441,9 @@ impl<'de> Deserialize<'de> for ActionExecutionReport {
         Ok(result)
     }
 }
-/// A misuse of [`ActionExecution`].
+/// A call to [`ActionExecution`] out of order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ExecutionError {
     /// The previous step has no result yet.
     StepOutstanding,
@@ -423,6 +454,18 @@ pub enum ExecutionError {
     /// Steps remain.
     NotFinished,
 }
+
+impl std::fmt::Display for ExecutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::StepOutstanding => "the previous step has no result yet",
+            Self::InvalidStep => "the step is not the outstanding one or cannot end this way",
+            Self::InvalidDuration => "the duration is negative or not finite",
+            Self::NotFinished => "steps remain",
+        })
+    }
+}
+impl std::error::Error for ExecutionError {}
 
 enum ExecutionProgress {
     Running {
@@ -438,8 +481,9 @@ struct PendingStep {
     is_fallback: bool,
 }
 
-/// A native preparation operation to complete before dispatching a macOS instruction.
+/// What a macOS step needs before it can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum MacosPrerequisite {
     /// The Accessibility permission.
@@ -454,8 +498,11 @@ pub enum MacosPrerequisite {
     ScreenRecording,
 }
 
-/// Ordered plan/result reducer. Hosts own native effects and clocks, never fallback
-/// selection, permission aggregation or Automation-denial notification policy.
+/// Goes through the steps of a plan and collects their results.
+///
+/// Use it to perform the steps with your own code. Claim a step with
+/// [`ActionExecution::next_step`], perform it and [`ActionExecution::record`] its result. The
+/// execution ends at the first success. To stop early, drop it.
 pub struct ActionExecution {
     platform: Platform,
     macos_synthetic_key_events_only: bool,
@@ -467,7 +514,7 @@ impl ActionExecution {
         Self::from_steps(plan.steps, plan.platform)
     }
 
-    /// Builds the executable steps without computing inspection metadata.
+    /// Plans an action and starts the plan.
     pub fn for_action(action: &ActionRequest, platform: Platform) -> Self {
         Self::start(
             Plan::action_steps(action.kind(), action.input(), platform),
@@ -475,7 +522,7 @@ impl ActionExecution {
         )
     }
 
-    /// Normalizes the supplied instructions for execution.
+    /// Starts a plan of your own steps. See [`Plan::from_steps`].
     pub fn from_steps(steps: Vec<Step>, platform: Platform) -> Self {
         Self::start(Plan::normalize_steps(steps, platform), platform)
     }
@@ -501,11 +548,11 @@ impl ActionExecution {
             },
         }
     }
-    /// Platform whose instructions and permission requirements this run uses.
+    /// The platform of the plan.
     pub fn platform(&self) -> Platform {
         self.platform
     }
-    /// Ordered native preparation for a step from this run. Windows steps return no operations.
+    /// What a step of this execution needs on macOS, in order. Windows steps need nothing.
     pub fn macos_prerequisites(&self, step: &Step) -> impl Iterator<Item = MacosPrerequisite> {
         use MacosPrerequisite::{
             Accessibility, Automation, ScreenRecording, StartSystemEvents, SyntheticKeyEvents,
@@ -570,17 +617,7 @@ impl ActionExecution {
         });
         Ok(Some((attempts.len() as u64 + 1, step)))
     }
-    /// Static permission metadata for the outstanding instruction, in prerequisite order.
-    pub fn pending_permission_hints(&self) -> Option<&'static [PermissionHint]> {
-        match &self.progress {
-            ExecutionProgress::Running { pending, .. } => {
-                pending.as_ref().map(|step| step.permission_hints)
-            }
-            ExecutionProgress::Finished(_) => None,
-        }
-    }
-
-    /// Identifier of the claimed step until its result is accepted.
+    /// The identifier of the claimed step until its result is recorded.
     pub fn pending_step_id(&self) -> Option<u64> {
         match &self.progress {
             ExecutionProgress::Running {
@@ -592,23 +629,12 @@ impl ActionExecution {
         }
     }
 
-    /// Records the result of the claimed step.
+    /// Records the result of the claimed step, and how long it took in seconds.
     pub fn record(
         &mut self,
         id: u64,
         result: ActionResult,
         duration: Option<f64>,
-    ) -> Result<(), ExecutionError> {
-        self.record_with(id, duration, || result)
-    }
-
-    /// Takes the result only after accepting the outstanding step ID and duration.
-    /// If the callback unwinds, the same step remains outstanding.
-    pub fn record_with(
-        &mut self,
-        id: u64,
-        duration: Option<f64>,
-        result: impl FnOnce() -> ActionResult,
     ) -> Result<(), ExecutionError> {
         if self.pending_step_id() != Some(id) {
             return Err(ExecutionError::InvalidStep);
@@ -624,7 +650,6 @@ impl ActionExecution {
         if !valid_duration(duration) {
             return Err(ExecutionError::InvalidDuration);
         }
-        let result = result();
         let PendingStep {
             permission_hints,
             is_fallback,
@@ -650,22 +675,23 @@ impl ActionExecution {
     pub fn report(&self) -> Result<ActionExecutionReport, ExecutionError> {
         self.report_ref().cloned()
     }
-    /// Borrows the finished report without copying its attempts.
+    /// The report of a finished execution, without a copy.
     pub fn report_ref(&self) -> Result<&ActionExecutionReport, ExecutionError> {
         match &self.progress {
             ExecutionProgress::Finished(report) => Ok(report),
             ExecutionProgress::Running { .. } => Err(ExecutionError::NotFinished),
         }
     }
-    /// Transfers the finished report when the host no longer needs the run.
+    /// The report, ending the use of the execution.
     pub fn into_report(self) -> Result<ActionExecutionReport, ExecutionError> {
         match self.progress {
             ExecutionProgress::Finished(report) => Ok(report),
             ExecutionProgress::Running { .. } => Err(ExecutionError::NotFinished),
         }
     }
-    /// Some(None) means denial without a native number. Successful fallback and a
-    /// final Accessibility denial suppress this callback, matching observed errors.
+    /// Whether to tell the user that Automation was denied, with the AppleScript error number if
+    /// there was one. It is `None` if the action succeeded in another way or if a denied
+    /// Accessibility permission is the later problem.
     pub fn automation_denial(&self) -> Result<Option<Option<i64>>, ExecutionError> {
         let report = self.report_ref()?;
         if matches!(report.final_result(), ActionResult::Success {}) {

@@ -215,27 +215,31 @@ fn directory_lookup_uses_the_validated_folder_path() {
         (Some(false), Some(TextInputIssue::DirectoryUnavailable)),
         (None, None),
     ] {
-        for platform in [Platform::Macos, Platform::Windows] {
+        for (platform, folder) in [
+            (Platform::Macos, "/fixture/例\u{200b}"),
+            (Platform::Windows, "C:\\例\u{200b}"),
+        ] {
             let evaluation = evaluate_text_input(
                 ActionKind::OpenFolder,
-                " \u{2003}/fixture/例\u{200b} \n",
+                &format!(" \u{2003}{folder} \n"),
                 platform,
                 std::iter::empty(),
                 |path| {
-                    assert_eq!(path, "/fixture/例\u{200b}");
+                    assert_eq!(path, folder);
                     available
                 },
             )
             .unwrap();
-            assert_eq!(evaluation.normalized_value, "/fixture/例\u{200b}");
-            assert_eq!(evaluation.confirmed_value, "/fixture/例\u{200b}");
+            assert_eq!(evaluation.normalized_value, folder);
+            assert_eq!(evaluation.confirmed_value, folder);
             assert_eq!(evaluation.issue, issue);
             assert_eq!(evaluation.can_confirm, issue.is_none());
         }
     }
     for (kind, value, can_confirm) in [
         (ActionKind::OpenFolder, " \n", false),
-        (ActionKind::OpenFolder, "bad\0path", false),
+        (ActionKind::OpenFolder, "C:\\bad\0path", false),
+        (ActionKind::OpenFolder, "relative", false),
         (ActionKind::OpenURL, "https://example.com", true),
     ] {
         let evaluation =

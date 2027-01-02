@@ -2,7 +2,6 @@ use crate::serde_object::present;
 use crate::{ActionKind, InputShape, MoveRequest, PlacementRequest};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::value::RawValue;
-use std::borrow::Borrow;
 
 /// Version written by [`ActionRequest::encode_envelope`].
 pub const ENVELOPE_VERSION: i64 = 1;
@@ -15,8 +14,10 @@ crate::serde_object::object_serde! {
         rename_all = "kebab-case",
         deny_unknown_fields
     )]
-    /// The input attached to an action. Tagged form is used in metadata and language bindings;
-    /// the action's storage form carries only the value because its kind already determines shape.
+    /// The input of an action.
+    ///
+    /// Serde writes it with its shape, as in the catalog. A saved request has only the value,
+    /// because its action determines the shape. See [`ActionInput::encode_value`].
     #[derive(Debug, Clone, PartialEq, Serialize)]
     pub enum ActionInput {
         /// Text, such as a URL, path, application, shortcut name or key combination.
@@ -28,7 +29,7 @@ crate::serde_object::object_serde! {
     }
 }
 impl ActionInput {
-    /// Decode standalone tagged JSON and normalize it before handing it to a binding.
+    /// Reads and normalizes JSON that has the shape and the value.
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
         serde_json::from_slice::<Self>(data)
             .map_err(CodecError::json)?
@@ -61,7 +62,7 @@ impl ActionInput {
         }
     }
 
-    /// Trim the Unicode whitespace allowed around text input and reject a blank value.
+    /// Trims whitespace around text. Empty text is an error.
     pub fn normalized_text(value: &str) -> Result<&str, CodecError> {
         let trimmed = value.trim();
         if trimmed.is_empty() {
@@ -90,7 +91,10 @@ impl ActionInput {
     }
 }
 
-/// A validated, normalized request. Construction and decoding share the same invariant boundary.
+/// An action with its input, trimmed and with the right shape.
+///
+/// It can be part of a larger saved value. To find duplicate fields and to get exact errors, read
+/// JSON with [`ActionRequest::decode`] or [`ActionRequest::decode_envelope`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionRequest {
     kind: ActionKind,
@@ -120,9 +124,14 @@ impl ActionRequest {
     pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
         let raw: RawAction<&RawValue> =
             crate::serde_object::from_slice(data).map_err(CodecError::json)?;
-        Self::from_raw(raw)
+        Self::from_raw(raw, |shape, value| {
+            ActionInput::decode_value(shape, value.get())
+        })
     }
-    fn from_raw(raw: RawAction<impl Borrow<RawValue>>) -> Result<Self, CodecError> {
+    fn from_raw<T>(
+        raw: RawAction<T>,
+        read: impl FnOnce(InputShape, T) -> Result<ActionInput, CodecError>,
+    ) -> Result<Self, CodecError> {
         let descriptor =
             ActionKind::descriptor_for_identifier(&raw.kind).ok_or_else(|| CodecError {
                 code: CodecErrorCode::UnknownAction,
@@ -131,9 +140,7 @@ impl ActionRequest {
             })?;
         let input = match (descriptor.input_descriptor.shape, raw.input) {
             (InputShape::None, None) => None,
-            (shape, Some(value)) if shape != InputShape::None => {
-                Some(ActionInput::decode_value(shape, value.borrow().get())?)
-            }
+            (shape, Some(value)) if shape != InputShape::None => Some(read(shape, value)?),
             _ => {
                 return Err(CodecError::invalid(
                     "Required input is missing or unexpected input is present.",
@@ -206,13 +213,36 @@ impl Serialize for Value<'_> {
 }
 impl<'de> Deserialize<'de> for ActionRequest {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Generic deserializers such as JSON readers cannot lend input bytes.
-        Self::from_raw(RawAction::<Box<RawValue>>::deserialize(
-            crate::serde_object::Object(deserializer),
-        )?)
+        // A request in a flattened or untagged value has no JSON text to read later, so the
+        // shape of the input comes from its fields here.
+        let raw = RawAction::<AnyInput>::deserialize(crate::serde_object::Object(deserializer))?;
+        Self::from_raw(raw, |shape, input| {
+            let input = match input {
+                AnyInput::String(value) => ActionInput::String(value),
+                AnyInput::WindowPlacement(value) => ActionInput::WindowPlacement(value),
+                AnyInput::WindowMove(value) => ActionInput::WindowMove(value),
+            };
+            if input.shape() != shape {
+                return Err(CodecError::invalid("The input does not match the action."));
+            }
+            input.normalized()
+        })
         .map_err(D::Error::custom)
     }
 }
+
+/// The values that an action can store. They have no fields in common.
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "the input is not text, a window placement or a window move"
+)]
+enum AnyInput {
+    String(String),
+    WindowPlacement(PlacementRequest),
+    WindowMove(MoveRequest),
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "R: Deserialize<'de>"))]
 struct RawAction<R> {
@@ -228,17 +258,18 @@ struct RawEnvelope<'a> {
     action: Option<&'a RawValue>,
 }
 
-/// Why a request could not be read or created.
+/// Why a value could not be read or created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CodecErrorCode {
-    /// The data is malformed or the input does not fit the action.
+    /// The data is malformed, or its parts do not fit together.
     InvalidData,
     /// The envelope version is not [`ENVELOPE_VERSION`].
     UnsupportedVersion,
     /// The action identifier is not in the catalog.
     UnknownAction,
 }
-/// A failure to read or create a request.
+/// A failure to read or create a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodecError {
     /// The category of the failure.

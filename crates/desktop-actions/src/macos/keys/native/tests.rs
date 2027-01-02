@@ -17,11 +17,33 @@ fn portable_modifiers_map_to_native_key_down_flags() {
     ] {
         assert_eq!(keyboard_flags(modifier), flag);
     }
-    assert_eq!(
-        keyboard_flags(u16::MAX) & !MODIFIER_FLAGS,
-        CGEventFlags::empty()
-    );
-    assert_eq!(keyboard_flags(u16::MAX << 5), CGEventFlags::empty());
+    assert_eq!(keyboard_flags(ModifierFlags::NONE), CGEventFlags::empty());
+}
+
+#[test]
+fn arrow_and_function_keys_keep_the_flags_of_a_real_keyboard() {
+    let arrow = CGEventFlags::MaskNumericPad | CGEventFlags::MaskSecondaryFn;
+    for (key, expected) in [
+        (124, arrow),
+        (103, CGEventFlags::MaskSecondaryFn),
+        (12, CGEventFlags::empty()),
+    ] {
+        let mut flags = Vec::new();
+        assert!(keyboard_pair(
+            key,
+            CGEventFlags::MaskControl,
+            || CGEventFlags::MaskShift,
+            |_| true,
+            |event| flags.push(CGEvent::flags(Some(event))),
+        ));
+        assert_eq!(
+            flags,
+            [
+                expected | CGEventFlags::MaskControl,
+                expected | CGEventFlags::MaskShift
+            ]
+        );
+    }
 }
 
 #[test]

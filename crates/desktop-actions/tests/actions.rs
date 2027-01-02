@@ -1,4 +1,5 @@
 use desktop_actions::*;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use std::collections::HashSet;
 
@@ -311,4 +312,61 @@ fn window_request_equality_equates_signed_zero_and_distinguishes_exact_display_i
         .unwrap()
     };
     assert_ne!(display(u64::MAX), display(u64::MAX - 1));
+}
+
+#[test]
+fn requests_can_be_part_of_flattened_tagged_and_untagged_values() {
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Flattened {
+        name: String,
+        #[serde(flatten)]
+        action: ActionRequest,
+    }
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(tag = "type", rename_all = "kebab-case")]
+    enum Tagged {
+        Desktop { action: ActionRequest },
+    }
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Untagged {
+        Desktop(ActionRequest),
+    }
+
+    for saved in [
+        r#"{"kind":"action.editing.copy"}"#,
+        r#"{"kind":"action.workspace.open-url","input":"https://example.com/"}"#,
+        r#"{"kind":"action.window.move","input":{"direction":"next","preservesRelativePosition":true}}"#,
+        r#"{"kind":"action.window.placement","input":{"placement":{"kind":"fill"},"screen":{"kind":"display-identifier","displayIdentifier":18446744073709551615},"area":"visible","inset":0.0}}"#,
+    ] {
+        let action = ActionRequest::decode(saved.as_bytes()).unwrap();
+        fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: T) {
+            let saved = serde_json::to_string(&value).unwrap();
+            assert_eq!(serde_json::from_str::<T>(&saved).unwrap(), value, "{saved}");
+        }
+        round_trip(Flattened {
+            name: "Example".into(),
+            action: action.clone(),
+        });
+        round_trip(Tagged::Desktop {
+            action: action.clone(),
+        });
+        round_trip(Untagged::Desktop(action));
+    }
+    for invalid in [
+        r#"{"kind":"action.editing.copy","input":"text"}"#,
+        r#"{"kind":"action.workspace.open-url"}"#,
+        r#"{"kind":"action.workspace.open-url","input":{"direction":"next"}}"#,
+        r#"{"kind":"action.window.move","input":{"direction":"next","direction":"next"}}"#,
+        r#"{"kind":"action.future.new"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<Untagged>(invalid).is_err(),
+            "{invalid}"
+        );
+        assert!(
+            serde_json::from_str::<ActionRequest>(invalid).is_err(),
+            "{invalid}"
+        );
+    }
 }

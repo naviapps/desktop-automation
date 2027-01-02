@@ -241,7 +241,7 @@
   },
   {
     "capabilities": {
-      "isDestructive": false,
+      "isDestructive": true,
       "requiresFocusedWindow": false,
       "requiresFrontmostApplication": true,
       "requiresInteractiveSelection": false,
@@ -251,7 +251,7 @@
     "identifier": "action.keyboard.shortcut",
     "inputDescriptor": {
       "parameter": {
-        "description": "Keyboard shortcut string.",
+        "description": "Key combination, such as cmd+shift+k.",
         "exampleInput": {
           "shape": "string",
           "value": "cmd+shift+k"
@@ -275,7 +275,7 @@
     "identifier": "action.workspace.open-url",
     "inputDescriptor": {
       "parameter": {
-        "description": "URL string to open.",
+        "description": "Absolute URL to open.",
         "exampleInput": {
           "shape": "string",
           "value": "https://example.com"
@@ -299,7 +299,7 @@
     "identifier": "action.workspace.launch-application",
     "inputDescriptor": {
       "parameter": {
-        "description": "Application name, bundle identifier, or .app bundle path.",
+        "description": "On macOS, the name, bundle identifier or .app path of an application. On Windows, the absolute path of an .exe file.",
         "exampleInput": {
           "shape": "string",
           "value": "Safari"
@@ -313,7 +313,7 @@
   },
   {
     "capabilities": {
-      "isDestructive": false,
+      "isDestructive": true,
       "requiresFocusedWindow": false,
       "requiresFrontmostApplication": false,
       "requiresInteractiveSelection": false,
@@ -323,7 +323,7 @@
     "identifier": "action.workspace.run-shortcut",
     "inputDescriptor": {
       "parameter": {
-        "description": "Shortcuts shortcut name.",
+        "description": "Name of a shortcut in the Shortcuts app.",
         "exampleInput": {
           "shape": "string",
           "value": "Morning Routine"
@@ -347,7 +347,7 @@
     "identifier": "action.workspace.open-folder",
     "inputDescriptor": {
       "parameter": {
-        "description": "Folder path to open.",
+        "description": "Absolute path of the folder to open. On macOS, it can start with ~.",
         "exampleInput": {
           "shape": "string",
           "value": "/Applications"
@@ -595,7 +595,7 @@
     "identifier": "action.window.placement",
     "inputDescriptor": {
       "parameter": {
-        "description": "Focused-window placement request.",
+        "description": "Where to place the focused window.",
         "exampleInput": {
           "shape": "window-placement",
           "value": {
@@ -634,7 +634,7 @@
     "identifier": "action.window.move",
     "inputDescriptor": {
       "parameter": {
-        "description": "Focused-window screen movement request.",
+        "description": "How to move the focused window to another display.",
         "exampleInput": {
           "shape": "window-move",
           "value": {

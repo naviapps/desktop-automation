@@ -1,9 +1,10 @@
-use crate::{ActionInput, CodecError, plan::supports_action, serde_object::present};
+use crate::{ActionInput, plan::supports_action};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
-/// Typed action names. Persistence uses each descriptor's canonical identifier.
+/// An action of the catalog. Saved requests use its [`ActionDescriptor::identifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "camelCase")]
 pub enum ActionKind {
     /// Copy the selection.
@@ -83,7 +84,7 @@ pub enum ActionKind {
     MinimizeFocusedWindow,
     /// Enter or leave full screen for the focused window.
     ToggleFocusedWindowFullScreen,
-    /// Close the foreground window.
+    /// Close the foreground window. On Windows, a window of the calling process is refused.
     CloseForegroundWindow,
 }
 
@@ -101,8 +102,9 @@ pub enum InputShape {
     WindowMove,
 }
 
-/// The semantic input form, independent of a host's control layout or localized copy.
+/// What an input means to the user, to choose a suitable control for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 #[serde(rename_all = "kebab-case")]
 pub enum InputForm {
     /// No input.
@@ -137,44 +139,6 @@ crate::serde_object::object_serde! {
     }
 }
 
-impl InputDescriptor {
-    /// Decode metadata and require an example with the declared shape when input is required.
-    pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct RawDescriptor {
-            shape: InputShape,
-            #[serde(default, deserialize_with = "present")]
-            parameter: Option<InputParameter>,
-        }
-        let raw: RawDescriptor = crate::serde_object::from_slice(data).map_err(CodecError::json)?;
-        Self {
-            shape: raw.shape,
-            parameter: raw.parameter,
-        }
-        .normalized()
-    }
-
-    fn normalized(self) -> Result<Self, CodecError> {
-        if self
-            .parameter
-            .as_ref()
-            .map_or(InputShape::None, |parameter| {
-                parameter.example_input.shape()
-            })
-            != self.shape
-        {
-            return Err(CodecError::invalid(
-                "Descriptor metadata must be complete and shape-matched.",
-            ));
-        }
-        Ok(Self {
-            shape: self.shape,
-            parameter: self.parameter.map(InputParameter::normalized).transpose()?,
-        })
-    }
-}
-
 crate::serde_object::object_serde! {
     "InputParameter";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -188,34 +152,6 @@ crate::serde_object::object_serde! {
         /// A valid example.
         pub example_input: ActionInput,
     }
-}
-impl InputParameter {
-    /// Decode parameter metadata, including the normalized representative input.
-    pub fn decode(data: &[u8]) -> Result<Self, CodecError> {
-        serde_json::from_slice::<Self>(data)
-            .map_err(CodecError::json)?
-            .normalized()
-    }
-
-    fn normalized(self) -> Result<Self, CodecError> {
-        Ok(Self {
-            name: metadata_label(&self.name)?,
-            description: metadata_label(&self.description)?,
-            example_input: self.example_input.normalized()?,
-        })
-    }
-}
-
-fn metadata_label(value: &str) -> Result<String, CodecError> {
-    // Preserve the Swift metadata contract, which treated U+200B as whitespace in
-    // descriptive labels. Actual action text retains U+200B.
-    let trimmed = value.trim_matches(|c: char| c.is_whitespace() || c == '\u{200b}');
-    if trimmed.is_empty() {
-        return Err(CodecError::invalid(
-            "Parameter metadata must be complete and valid.",
-        ));
-    }
-    Ok(trimmed.to_owned())
 }
 /// Whether repeating an action after an uncertain result is harmless.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +170,7 @@ crate::serde_object::object_serde! {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     /// What an action needs and how it behaves.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[non_exhaustive]
     pub struct Capabilities {
         /// The action applies to the frontmost application.
         pub requires_frontmost_application: bool,
@@ -241,7 +178,8 @@ crate::serde_object::object_serde! {
         pub requires_focused_window: bool,
         /// The user must select something before the action can finish.
         pub requires_interactive_selection: bool,
-        /// The action can close windows, quit applications or lose data.
+        /// The action can change or interrupt the work of the user, such as paste over a selection,
+        /// quit an application or lock the screen. Ask before an agent or a script runs it.
         pub is_destructive: bool,
         /// Whether the action can be repeated.
         pub retry_behavior: RetryBehavior,
@@ -251,8 +189,9 @@ crate::serde_object::object_serde! {
 crate::serde_object::object_serde! {
     "ActionDescriptor";
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    /// Shared catalog metadata. OS availability is determined separately by runtime planning.
+    /// The catalog entry of an action. [`ActionKind::supported_platforms`] has its platforms.
     #[derive(Debug, Clone, PartialEq, Serialize)]
+    #[non_exhaustive]
     pub struct ActionDescriptor {
         /// The typed name of the action.
         pub name: ActionKind,
@@ -269,27 +208,15 @@ crate::serde_object::object_serde! {
     }
 }
 
-/// Single maintained source for identifiers, input forms, examples and conservative policy hints.
+/// Every action, in an order that suits a list.
 pub fn catalog() -> &'static [ActionDescriptor] {
     static CATALOG: OnceLock<Vec<ActionDescriptor>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let entries: Vec<ActionDescriptor> =
-            serde_json::from_str(include_str!("catalog.json")).expect("valid embedded catalog");
-        entries
-            .into_iter()
-            .map(|mut entry| {
-                entry.input_descriptor = entry
-                    .input_descriptor
-                    .normalized()
-                    .expect("valid embedded input descriptor");
-                entry
-            })
-            .collect()
+        serde_json::from_str(include_str!("catalog.json")).expect("valid embedded catalog")
     })
 }
 impl ActionKind {
-    /// Platforms with a plan for this kind's input form. This is not a permission,
-    /// installed-target or executor-success check for a caller's actual request.
+    /// The platforms that have this action. A particular input can still be invalid on one of them.
     pub fn supported_platforms(self) -> Vec<crate::Platform> {
         let input = self.sample_input();
         [crate::Platform::Macos, crate::Platform::Windows]

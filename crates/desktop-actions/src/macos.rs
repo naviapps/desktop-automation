@@ -1,4 +1,4 @@
-//! Native macOS desktop-action workers for Rust hosts.
+//! Runs actions on macOS and has other tools for shortcuts.
 
 mod global_hot_key;
 mod keys;

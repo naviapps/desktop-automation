@@ -1,4 +1,4 @@
-//! Blocking workers for macOS subprocess actions and Shortcuts discovery.
+//! Child processes for scripts, screen captures and the list of the user's shortcuts.
 
 use crate::macos::run::{ActionRun, DispatchError};
 use std::path::Path;
@@ -15,7 +15,7 @@ enum Capture {
     AppleScriptError,
 }
 
-/// Selects a literal executable, its arguments and one bounded output capture.
+/// What a child process runs and what to read from it.
 pub struct Request {
     executable: String,
     arguments: Vec<String>,
@@ -25,12 +25,13 @@ pub struct Request {
 }
 
 impl Request {
-    /// Requests the fixed Shortcuts `list` command with bounded output and time.
-    pub fn shortcuts(
-        executable: impl Into<String>,
-        maximum_output_bytes: usize,
-        timeout: Duration,
-    ) -> Self {
+    /// Lists the names of the user's shortcuts. The result has them in
+    /// [`Outcome::shortcut_names`].
+    pub fn shortcuts(maximum_output_bytes: usize, timeout: Duration) -> Self {
+        Self::list_shortcuts("/usr/bin/shortcuts", maximum_output_bytes, timeout)
+    }
+
+    fn list_shortcuts(executable: &str, maximum_output_bytes: usize, timeout: Duration) -> Self {
         Self {
             executable: executable.into(),
             arguments: Vec::new(),
@@ -52,8 +53,9 @@ impl Request {
     }
 }
 
-/// How the child or its capture ended.
+/// How a child ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Status {
     /// The child exited.
     Exited,
@@ -73,8 +75,9 @@ pub enum Status {
     InvalidOutput,
 }
 
-/// Process outcome with any captured data reduced to names or an error number.
-#[derive(Debug, PartialEq, Eq)]
+/// The result of a child. It has no other output of the child.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Outcome {
     /// How the child ended.
     pub status: Status,
@@ -98,11 +101,13 @@ impl From<Status> for Outcome {
 }
 
 impl ActionRun {
-    /// Performs and stages the outstanding AppleScript or screen capture step.
+    /// Performs a step with [`Dispatch::Subprocess`] and waits for its child. Use a worker thread.
+    /// Then advance with [`AdvanceOutcome::Commit`].
     ///
-    /// Call on a blocking worker after host approval and permission checks.
-    /// The control may be cancelled concurrently. With no control, the step
-    /// stages a launch failure. A cancelled caller may abandon the staged result.
+    /// Another thread can cancel the child through `control`. Without one, the step fails.
+    ///
+    /// [`AdvanceOutcome::Commit`]: crate::macos::AdvanceOutcome::Commit
+    /// [`Dispatch::Subprocess`]: crate::macos::Dispatch::Subprocess
     pub fn perform_subprocess(
         &self,
         id: u64,
