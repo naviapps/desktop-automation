@@ -1,7 +1,7 @@
 //! Foundation bundle lookup and fresh, bounded reads of macOS bundle metadata.
 
 use crate::macos::bundle_identifier_matches;
-use crate::{LaunchLookup, plan_launch, select_display_name};
+use crate::macos::launch_plan::{LaunchLookup, plan_launch, select_display_name};
 use objc2::{rc::autoreleasepool, runtime::AnyObject};
 use objc2_core_foundation::CFBundle;
 use objc2_foundation::{
@@ -33,13 +33,10 @@ pub(crate) struct ResourceProbe {
     pub(crate) identifier: Option<String>,
 }
 
-/// The identity and name of an installed application.
 #[derive(Default)]
-pub struct InstalledName {
-    /// The bundle identifier.
-    pub identifier: Option<String>,
-    /// The localized name.
-    pub display_name: Option<String>,
+pub(crate) struct InstalledName {
+    pub(crate) identifier: Option<String>,
+    pub(crate) display_name: Option<String>,
 }
 
 /// The details of an application that the user selected.
@@ -88,7 +85,7 @@ pub fn selected_bundle_at_url(url: &NSURL) -> Option<SelectedBundleInfo> {
 }
 
 /// Reads the current installation, using only the identifier when loading an icon.
-pub fn installed_name_at_url(url: &NSURL, identifier_only: bool) -> Option<InstalledName> {
+pub(crate) fn installed_name_at_url(url: &NSURL, identifier_only: bool) -> Option<InstalledName> {
     autoreleasepool(|_| {
         if !url.isFileURL() {
             return None;
@@ -237,13 +234,10 @@ fn can_open(path: &CStr, expected_identifier: Option<&NSString>) -> bool {
         let layout = bundle_layout(&directory);
         // The admission keys must come from the same current, bounded plist read.
         let executable = read(&layout.info_plist(&directory), |plist| {
-            if !string(plist, "CFBundlePackageType")
-                .is_some_and(|value| value.isEqualToString(&NSString::from_str("APPL")))
-                || expected_identifier.is_some_and(|expected| {
-                    !string(plist, IDENTIFIER_KEY)
-                        .is_some_and(|identifier| bundle_identifier_matches(&identifier, expected))
-                })
-            {
+            if expected_identifier.is_some_and(|expected| {
+                !string(plist, IDENTIFIER_KEY)
+                    .is_some_and(|identifier| bundle_identifier_matches(&identifier, expected))
+            }) {
                 return None;
             }
             let name = bundle_value(plist, "CFBundleExecutable")
@@ -281,7 +275,14 @@ struct BundleLayout {
 }
 
 fn bundle_layout(bundle: &Path) -> BundleLayout {
-    if bundle.join("Contents").is_dir() {
+    if bundle.join("WrappedBundle").is_dir() {
+        // An iPhone or iPad application on a Mac.
+        BundleLayout {
+            info_directory: "WrappedBundle",
+            resources_directory: "WrappedBundle",
+            executable_directories: &["WrappedBundle"],
+        }
+    } else if bundle.join("Contents").is_dir() {
         BundleLayout {
             info_directory: "Contents",
             resources_directory: "Contents/Resources",
@@ -744,20 +745,19 @@ mod tests {
     }
 
     #[test]
-    fn opening_rechecks_replaced_package_type_identifier_and_executable() {
+    fn opening_rechecks_replaced_identifier_and_executable() {
         use std::os::unix::fs::PermissionsExt;
 
         let fixture = Fixture::new();
         const INFO: &str = "Current.app/Contents/Info.plist";
         const TEMPORARY: &str = "Current.app/Contents/Replacement.plist";
-        let entries = |package: &str, identifier: &str, executable: &str| {
+        let entries = |identifier: &str, executable: &str| {
             format!(
-                "<key>CFBundlePackageType</key><string>{package}</string>
-                 <key>CFBundleIdentifier</key><string>{identifier}</string>
+                "<key>CFBundleIdentifier</key><string>{identifier}</string>
                  <key>CFBundleExecutable</key><string>{executable}</string>"
             )
         };
-        let plist = fixture.write_plist(INFO, &entries("APPL", "com.example.current", "Old"));
+        let plist = fixture.write_plist(INFO, &entries("com.example.current", "Old"));
         let executable = fixture.0.join("Current.app/Contents/MacOS/Old");
         fs::create_dir(executable.parent().unwrap()).unwrap();
         fs::write(&executable, b"#!/bin/sh\n").unwrap();
@@ -769,31 +769,24 @@ mod tests {
         assert!(can_open_url(&url, None));
         assert!(can_open_url(&url, Some(&expected)));
 
-        let replace = |package, identifier, executable| {
-            let replacement =
-                fixture.write_plist(TEMPORARY, &entries(package, identifier, executable));
+        let replace = |identifier, executable| {
+            let replacement = fixture.write_plist(TEMPORARY, &entries(identifier, executable));
             fs::rename(replacement, &plist).unwrap();
         };
-        for (package, identifier, executable) in [
-            ("BNDL", "com.example.current", "Old"),
-            ("APPL", "com.example.current", "Missing"),
-        ] {
-            replace(package, identifier, executable);
-            assert!(!can_open_url(&url, None));
-            assert!(!can_open_url(&url, Some(&expected)));
-        }
-        replace("APPL", "com.example.other", "Old");
+        replace("com.example.current", "Missing");
+        assert!(!can_open_url(&url, None));
+        assert!(!can_open_url(&url, Some(&expected)));
+        replace("com.example.other", "Old");
         assert!(can_open_url(&url, None));
         assert!(!can_open_url(&url, Some(&expected)));
-        replace("APPL", "com.example.current", "Old");
+        replace("com.example.current", "Old");
         assert!(can_open_url(&url, Some(&expected)));
         let platform = fixture.write_plist(
             TEMPORARY,
             &format!(
-                "{}<key>CFBundlePackageType-macos</key><string>APPL</string>
-                 <key>CFBundleIdentifier-macos</key><string>com.example.current</string>
+                "{}<key>CFBundleIdentifier-macos</key><string>com.example.current</string>
                  <key>CFBundleExecutable-macos</key><string>Old</string>",
-                entries("BNDL", "com.example.other", "Missing"),
+                entries("com.example.other", "Missing"),
             ),
         );
         fs::rename(platform, &plist).unwrap();
@@ -842,15 +835,27 @@ mod tests {
                 "Contents/MacOS/Derived",
                 None,
             ),
+            (
+                "Wrapped.app",
+                "Wrapper/Mobile.app/Info.plist",
+                "Wrapper/Mobile.app/Run",
+                Some("CFBundleExecutable"),
+            ),
         ] {
             let info = format!(
-                "<key>CFBundlePackageType</key><string>APPL</string>
-                 <key>CFBundleIdentifier</key><string>com.example.layout</string>{}",
+                "<key>CFBundleIdentifier</key><string>com.example.layout</string>{}",
                 key.map_or_else(String::new, |key| format!(
                     "<key>{key}</key><string>Run</string>"
                 )),
             );
             fixture.write_plist(&format!("{bundle}/{plist}"), &info);
+            if bundle == "Wrapped.app" {
+                symlink(
+                    "Wrapper/Mobile.app",
+                    fixture.0.join(bundle).join("WrappedBundle"),
+                )
+                .unwrap();
+            }
             let path = fixture.0.join(bundle).join(executable);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, b"#!/bin/sh\n").unwrap();

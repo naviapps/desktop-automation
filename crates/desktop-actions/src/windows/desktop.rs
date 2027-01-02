@@ -118,6 +118,7 @@ fn application_failure(error: applications::Error) -> ActionResult {
         applications::Error::Native(code) => {
             native_failure("Native application operation failed", code)
         }
+        error => failure(ErrorCode::NativeFailed, &error.to_string(), None),
     }
 }
 struct EffectFailure(ActionResult);

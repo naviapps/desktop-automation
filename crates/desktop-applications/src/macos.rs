@@ -1,23 +1,22 @@
 //! AppKit application discovery, opening, identity, observation and control.
 
-use crate::{
-    ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
-    select_display_name,
-};
+use crate::{ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity};
+use launch_plan::select_display_name;
 pub use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 pub use objc2_app_kit::{
-    NSApplicationActivationPolicy, NSImage, NSRunningApplication, NSWorkspace,
-    NSWorkspaceOpenConfiguration,
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSImage, NSRunningApplication,
+    NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{NSArray, NSRange, NSString};
 pub use objc2_foundation::{NSNotificationCenter, NSURL};
-use std::ptr::NonNull;
+use std::{mem::MaybeUninit, ptr::NonNull};
 
-pub mod bundle_metadata;
+mod bundle_metadata;
 mod control;
 mod events;
 mod instance;
+mod launch_plan;
 mod opening;
 mod opening_request;
 mod picker_labels;
@@ -26,14 +25,15 @@ mod running_changes;
 #[cfg(test)]
 mod tests;
 
+pub use bundle_metadata::{SelectedBundleInfo, selected_bundle_at_url};
 pub use control::{
     ApplicationControl, ControlError, activate_current_application, control_application,
 };
 pub use events::{EventSubscription, observe_application_events, observe_resource_changes};
 pub use instance::RunningInstance;
 pub use opening::{
-    APPLICATION_DIRECTORIES, OpeningError, OpeningSource, OpeningTarget, ResolvedOpening,
-    installed_application_url_with_name, request_opening, resolve_opening,
+    APPLICATION_DIRECTORIES, BundleError, OpeningError, OpeningSource, OpeningTarget,
+    ResolvedOpening, installed_application_url_with_name, request_opening, resolve_opening,
 };
 pub use opening_request::OpeningRequest;
 pub use picker_labels::picker_labels;
@@ -230,13 +230,54 @@ pub fn snapshot(application: &NSRunningApplication) -> ApplicationSnapshot {
     })
 }
 
-/// Returns the recorded launch token, or zero when the launch date is unavailable.
+/// Returns when the application started, in microseconds since 1970. It is zero
+/// if the application has quit and AppKit did not record its launch date.
 pub fn start_time(application: &NSRunningApplication) -> u64 {
-    autoreleasepool(|_| {
-        application
-            .launchDate()
-            .map_or(0, |date| launch_token(date.timeIntervalSince1970()))
+    autoreleasepool(|_| match application.launchDate() {
+        Some(date) => launch_token(date.timeIntervalSince1970()),
+        // Launch Services did not launch it. Finder is one example.
+        None => process_start_time(application.processIdentifier()).unwrap_or(0),
     })
+}
+
+fn process_start_time(process_id: i32) -> Option<u64> {
+    // `struct kinfo_proc`, which starts with the start time of the process.
+    #[repr(C)]
+    struct ProcessInfo {
+        started: libc::timeval,
+        rest: [u8; 632],
+    }
+    if process_id <= 0 {
+        return None;
+    }
+    let mut name = [
+        libc::CTL_KERN,
+        libc::KERN_PROC,
+        libc::KERN_PROC_PID,
+        process_id,
+    ];
+    let mut info = MaybeUninit::<ProcessInfo>::uninit();
+    let mut length = size_of::<ProcessInfo>();
+    // SAFETY: The name and the output have the lengths that are passed.
+    let status = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            name.len() as u32,
+            info.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // The kernel writes nothing if the process does not exist.
+    if status != 0 || length != size_of::<ProcessInfo>() {
+        return None;
+    }
+    // SAFETY: The kernel has written the whole structure.
+    let started = unsafe { info.assume_init() }.started;
+    let seconds = u64::try_from(started.tv_sec).ok()?;
+    let microseconds = u64::try_from(started.tv_usec).ok()?;
+    seconds.checked_mul(1_000_000)?.checked_add(microseconds)
 }
 
 fn launch_token(unix_seconds: f64) -> u64 {
@@ -257,7 +298,8 @@ fn live_snapshot(application: &NSRunningApplication) -> Option<ApplicationSnapsh
         return None;
     }
     let value = snapshot(application);
-    (value.identity.process_id != 0 && !value.terminated).then_some(value)
+    // AppKit can list a process that has quit. It then has no start time.
+    (!value.terminated && value.identity.validate().is_ok()).then_some(value)
 }
 
 fn normalized_bundle_identifier(identifier: &str) -> Option<Retained<NSString>> {

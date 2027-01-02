@@ -110,12 +110,7 @@ fn stale_registrations_dedupe_standardized_urls_and_report_the_first_failure() {
     };
 
     let result = resolver.resolve_registered(" com.Example.App ");
-    assert_eq!(
-        result,
-        Err(OpeningError::Bundle(
-            RegistrationFailure::ApplicationBundleNotFound
-        ))
-    );
+    assert_eq!(result, Err(OpeningError::Bundle(BundleError::NotFound)));
     assert_eq!(stale_checks.get(), 1);
 
     make_valid.set(true);
@@ -176,11 +171,11 @@ fn launch_search_switches_sources_only_when_the_first_lookup_is_unresolved() {
     usable.set(false);
     assert_eq!(
         launch("Example").unwrap_err(),
-        OpeningError::Named(RegistrationFailure::InvalidApplicationBundleUrl)
+        OpeningError::Named(BundleError::InvalidBundle)
     );
     assert_eq!(
         launch("Example.app").unwrap_err(),
-        OpeningError::Registered(RegistrationFailure::InvalidApplicationBundleUrl)
+        OpeningError::Registered(BundleError::InvalidBundle)
     );
 }
 
@@ -219,7 +214,7 @@ fn explicit_paths_distinguish_missing_existing_and_unusable_items() {
         ("/fixtures/Nul\0.app", OpeningError::InvalidPath),
         (
             "/fixtures/Unusable.app",
-            OpeningError::ExplicitPath(RegistrationFailure::InvalidApplicationBundleUrl),
+            OpeningError::ExplicitPath(BundleError::InvalidBundle),
         ),
     ] {
         assert_eq!(launch(target).unwrap_err(), error, "{target}");

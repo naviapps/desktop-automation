@@ -1,4 +1,4 @@
-//! Native Windows application resources. No product filtering or window geometry.
+//! Applications on Windows.
 use std::fmt;
 
 #[cfg(windows)]
@@ -7,10 +7,10 @@ mod desktop;
 #[cfg(windows)]
 pub use desktop::*;
 
-/// Errors preserve the distinction between unavailable targets, stale identity,
-/// foreground-policy rejection and an OS error. No permission is granted here.
+/// Why a Windows application could not be read or controlled.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum Error {
     /// An argument is invalid.
     InvalidInput,
@@ -75,6 +75,26 @@ fn sample_applications(
         .filter_map(|pid| read(pid).ok())
         .filter(|snapshot| !snapshot.terminated)
         .collect())
+}
+
+#[cfg(any(windows, test))]
+fn keep_running(
+    previous: &[crate::ApplicationSnapshot],
+    current: &mut Vec<crate::ApplicationSnapshot>,
+    mut read: impl FnMut(u32) -> Result<crate::ApplicationSnapshot, Error>,
+) {
+    // An application without a visible window, such as one in the notification area, still runs.
+    let hidden: Vec<_> = previous
+        .iter()
+        .filter(|known| !current.iter().any(|app| app.identity == known.identity))
+        .filter(|known| {
+            read(known.identity.process_id)
+                .is_ok_and(|app| app.identity == known.identity && !app.terminated)
+        })
+        .cloned()
+        .collect();
+    current.extend(hidden);
+    current.sort_by_key(|app| app.identity.process_id);
 }
 
 #[cfg(any(windows, test))]
@@ -204,6 +224,26 @@ mod observation_tests {
         ApplicationState::default().reconcile(&current).unwrap();
         assert_eq!(reads, 1);
         assert_eq!(current.applications, [other, old]);
+    }
+
+    #[test]
+    fn an_application_without_windows_stays_until_its_process_ends() {
+        let previous = [10, 20, 30, 40, 50].map(|pid| snapshot(pid, 100));
+        let mut current = vec![snapshot(10, 100), snapshot(20, 101)];
+        keep_running(&previous, &mut current, |pid| match pid {
+            20 => Ok(snapshot(20, 101)),
+            30 => Ok(ApplicationSnapshot {
+                terminated: true,
+                ..snapshot(30, 100)
+            }),
+            40 => Ok(snapshot(40, 100)),
+            50 => Err(Error::Unavailable),
+            _ => panic!("a listed application was read again"),
+        });
+        assert_eq!(
+            current,
+            [snapshot(10, 100), snapshot(20, 101), snapshot(40, 100)]
+        );
     }
 
     #[test]

@@ -214,12 +214,10 @@ fn verify_lifecycle(
 
 pub fn run() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
-    let (Some(target), None) = (args.next(), args.next()) else {
-        return Err(io::Error::other(
-            "Select one owned Windows test executable.",
-        ));
-    };
-    let target = fs::canonicalize(target)?;
+    require(args.next().is_none(), "This program takes no arguments.")?;
+    let target = fs::canonicalize(
+        env::current_exe()?.with_file_name("desktop-applications-windows-target.exe"),
+    )?;
     let work = OwnedDirectory::create()?;
     for mode in ["accept", "refuse"] {
         let path = work.0.join(format!("{mode}.json"));

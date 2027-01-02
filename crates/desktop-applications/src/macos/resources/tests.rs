@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::RESOURCE_CACHE_CAPACITY;
+use super::cache::RESOURCE_CACHE_CAPACITY;
 use objc2::{AnyThread, define_class, msg_send, rc::Weak};
 
 use super::*;

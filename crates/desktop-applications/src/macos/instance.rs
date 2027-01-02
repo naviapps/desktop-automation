@@ -2,10 +2,10 @@ use objc2::rc::{Retained, autoreleasepool};
 
 use crate::macos::{
     NSRunningApplication, NSWorkspace, copy_string, native_frontmost_application,
-    native_running_application,
+    native_running_application, start_time,
 };
 
-/// A retained instance of a running application with a known launch date.
+/// A retained instance of a running application with a known start time.
 pub struct RunningInstance {
     recorded: RecordedInstance<Retained<NSRunningApplication>>,
 }
@@ -75,7 +75,7 @@ struct RecordedInstance<Application> {
     process_identifier: i32,
     bundle_identifier: Option<String>,
     application: Application,
-    launch_date: f64,
+    start_time: u64,
 }
 
 impl<Application: ApplicationRecord> RecordedInstance<Application> {
@@ -86,12 +86,15 @@ impl<Application: ApplicationRecord> RecordedInstance<Application> {
         {
             return None;
         }
-        let launch_date = application.launch_date()?;
+        let start_time = application.start_time();
+        if start_time == 0 {
+            return None;
+        }
         Some(Self {
             process_identifier,
             bundle_identifier: application.bundle_identifier(),
             application,
-            launch_date,
+            start_time,
         })
     }
 
@@ -104,14 +107,14 @@ impl<Application: ApplicationRecord> RecordedInstance<Application> {
         };
         !current.is_terminated()
             && current.process_identifier() == self.process_identifier
-            && current.launch_date() == Some(self.launch_date)
+            && current.start_time() == self.start_time
     }
 }
 
 trait ApplicationRecord {
     fn process_identifier(&self) -> i32;
     fn bundle_identifier(&self) -> Option<String>;
-    fn launch_date(&self) -> Option<f64>;
+    fn start_time(&self) -> u64;
     fn is_terminated(&self) -> bool;
 }
 
@@ -124,10 +127,8 @@ impl ApplicationRecord for Retained<NSRunningApplication> {
         self.bundleIdentifier().as_deref().map(copy_string)
     }
 
-    fn launch_date(&self) -> Option<f64> {
-        // Swift Date compares its unrounded interval from the reference date.
-        self.launchDate()
-            .map(|date| date.timeIntervalSinceReferenceDate())
+    fn start_time(&self) -> u64 {
+        start_time(self)
     }
 
     fn is_terminated(&self) -> bool {

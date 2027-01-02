@@ -2,27 +2,23 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
 
-mod bundle;
 #[cfg(feature = "native")]
 mod executable;
 #[cfg(all(feature = "native", target_os = "macos"))]
 pub mod macos;
-mod resources;
 #[cfg(all(feature = "native", windows))]
 pub mod windows;
 #[cfg(all(feature = "native", test, not(windows)))]
 mod windows;
-pub use bundle::*;
 #[cfg(feature = "native")]
 pub use executable::{ExecutablePathError, normalize_executable_path, same_executable_path_key};
-pub use resources::*;
 
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 
-/// Identifiers are opaque OS lookup keys, not portable cross-machine identities.
+/// What an identifier is. Compare identifiers only on one computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IdentifierKind {
@@ -86,14 +82,14 @@ impl ApplicationIdentifier {
     }
 }
 
-/// Start time is an opaque, nonzero platform-native process creation token.
-/// It is compared only on the same machine and platform, never across OSes.
+/// Identifies a process even if the system reuses its ID. Compare identities only
+/// on one computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProcessIdentity {
     /// The process ID.
     pub process_id: u32,
-    /// When the process started, in a unit of the platform.
+    /// When the process started, in a unit of the platform. Zero if it is unknown.
     pub start_time: u64,
 }
 
@@ -118,7 +114,7 @@ pub struct ApplicationSnapshot {
     pub identity: ProcessIdentity,
     /// The application's identifier, if the system reported one.
     pub identifier: Option<ApplicationIdentifier>,
-    /// The localized name, if the system reported one.
+    /// The localized name on macOS, or the name of the executable on Windows.
     pub display_name: Option<String>,
     /// Whether the application had already quit.
     pub terminated: bool,
@@ -127,6 +123,7 @@ pub struct ApplicationSnapshot {
 /// Why a snapshot or target cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum ValidationError {
     /// An identifier is empty or contains control characters.
     InvalidIdentifier,
@@ -151,7 +148,7 @@ impl fmt::Display for ValidationError {
         f.write_str(match self {
             Self::InvalidIdentifier => "Invalid application identifier",
             Self::InvalidProcessId => "Invalid process ID",
-            Self::IdentityUnavailable => "Process creation token is unavailable",
+            Self::IdentityUnavailable => "Process start time is unavailable",
             Self::TargetChanged => "Application process identity changed",
             Self::IdentifierUnavailable => "Application identifier is unavailable",
             Self::IdentifierMismatch => "Application identifier does not match",
@@ -163,7 +160,7 @@ impl fmt::Display for ValidationError {
 
 impl std::error::Error for ValidationError {}
 
-/// The metadata required to recheck a recorded application before an effect.
+/// The part of a snapshot that shows whether an application is still the same.
 #[derive(Debug, Clone, Copy)]
 pub struct ApplicationTarget<'a> {
     /// The process that was recorded.
@@ -188,7 +185,7 @@ impl<'a> From<&'a ApplicationSnapshot> for ApplicationTarget<'a> {
 }
 
 impl ApplicationTarget<'_> {
-    /// Rechecks identity using the same policy as the owned snapshot API.
+    /// Checks that `actual` is the recorded application. See [`validate_target`].
     pub fn validate_against(self, actual: Self) -> Result<(), ValidationError> {
         if self.identity.process_id == 0 || actual.identity.process_id == 0 {
             return Err(ValidationError::InvalidProcessId);
@@ -215,9 +212,10 @@ impl ApplicationTarget<'_> {
     }
 }
 
-/// Rechecks recorded identity before an OS adapter requests an effect. Adapters
-/// must also retain/revalidate their native resource; this check is not atomic
-/// with an OS operation and does not turn a PID into a durable process handle.
+/// Checks that `actual`, read just now, is the application recorded in `expected`.
+///
+/// The application can still quit before you act on it, so hold a handle to the
+/// process while you do.
 pub fn validate_target(
     expected: &ApplicationSnapshot,
     actual: &ApplicationSnapshot,
@@ -249,8 +247,7 @@ pub struct ApplicationEvent {
     pub application: ApplicationSnapshot,
 }
 
-/// Selects lifecycle events using an optional identifier in its OS namespace.
-/// This also matches termination events, whose process may already be gone.
+/// Selects events by lifecycle and application.
 pub struct EventSelector {
     lifecycles: u8,
     identifier: Option<ApplicationIdentifier>,
@@ -290,8 +287,7 @@ impl EventSelector {
     }
 }
 
-/// A polling adapter supplies complete snapshots; the core derives transitions.
-/// This deliberately contains no regular-app, exclusion or product profile policy.
+/// A complete sample of the running applications.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplicationState {
@@ -364,14 +360,13 @@ impl TryFrom<ApplicationState> for IndexedState<'static> {
 }
 
 impl ApplicationState {
-    /// Events use process identity rather than PID, so a PID reused between
-    /// samples produces termination and launch rather than a silent replacement.
+    /// Returns the normalized next sample and the changes that lead to it. If the
+    /// system reused a process ID, they are a termination and a launch.
     pub fn reconcile(&self, next: &Self) -> Result<(Self, Vec<ApplicationEvent>), ValidationError> {
         self.reconcile_selected(next, None)
     }
 
-    /// Reconcile both complete samples and return only the selected events.
-    /// Sample validation precedes validation of the optional event selection.
+    /// Like [`reconcile`](Self::reconcile), with only the selected events.
     pub fn reconcile_selected(
         &self,
         next: &Self,
@@ -399,9 +394,7 @@ impl ApplicationState {
     }
 }
 
-/// Retains one baseline and selector for a polling observer. Construction emits
-/// no events. An invalid initial baseline is reported on advance, and a rejected
-/// sample leaves the baseline intact.
+/// Compares each new sample with the one before it.
 pub struct ApplicationObservation {
     baseline: Result<IndexedState<'static>, ValidationError>,
     selector: Option<EventSelector>,
@@ -416,7 +409,8 @@ impl ApplicationObservation {
         }
     }
 
-    /// Compares a new sample with the previous one and returns the changes.
+    /// Compares a new sample with the previous one and returns the changes. An
+    /// invalid sample is not kept. If the baseline was invalid, every call fails.
     pub fn advance(
         &mut self,
         current: ApplicationState,

@@ -2,6 +2,7 @@ use std::fmt;
 
 /// A Windows executable identifier could not be normalized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ExecutablePathError {
     /// The path is malformed, relative, or does not end in `.exe`.
     InvalidPath,

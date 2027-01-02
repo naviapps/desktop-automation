@@ -68,7 +68,10 @@ impl RunningApplication for FakeApplication<'_> {
 fn current_activation_checks_liveness_and_forwards_the_request() {
     let sent = Cell::new(None);
     assert_eq!(
-        activate_current(None::<FakeApplication<'_>>, 0),
+        activate_current(
+            None::<FakeApplication<'_>>,
+            NSApplicationActivationOptions::empty()
+        ),
         Err(Error::ApplicationNotFound)
     );
     assert_eq!(
@@ -77,14 +80,14 @@ fn current_activation_checks_liveness_and_forwards_the_request() {
                 pid: 0,
                 ..FakeApplication::new(&sent)
             }),
-            0
+            NSApplicationActivationOptions::empty()
         ),
         Err(Error::InvalidProcessIdentifier)
     );
     let application = FakeApplication::new(&sent);
     application.terminated.set(true);
     assert_eq!(
-        activate_current(Some(application), 0),
+        activate_current(Some(application), NSApplicationActivationOptions::empty()),
         Err(Error::ApplicationTerminated)
     );
     assert_eq!(sent.get(), None);
@@ -94,18 +97,34 @@ fn current_activation_checks_liveness_and_forwards_the_request() {
         bundle: None,
         ..FakeApplication::new(&sent)
     };
-    assert_eq!(activate_current(Some(application), usize::MAX), Ok(()));
-    assert_eq!(sent.take(), Some(ApplicationControl::Activate(usize::MAX)));
+    assert_eq!(
+        activate_current(
+            Some(application),
+            NSApplicationActivationOptions::ActivateAllWindows
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        sent.take(),
+        Some(ApplicationControl::Activate(
+            NSApplicationActivationOptions::ActivateAllWindows
+        ))
+    );
 
     let application = FakeApplication {
         accepted: false,
         ..FakeApplication::new(&sent)
     };
     assert_eq!(
-        activate_current(Some(application), 0),
+        activate_current(Some(application), NSApplicationActivationOptions::empty()),
         Err(Error::RequestRejected)
     );
-    assert_eq!(sent.get(), Some(ApplicationControl::Activate(0)));
+    assert_eq!(
+        sent.get(),
+        Some(ApplicationControl::Activate(
+            NSApplicationActivationOptions::empty()
+        ))
+    );
 }
 
 #[test]
@@ -242,9 +261,11 @@ fn recorded_identity_needs_a_creation_token_and_matching_identifier_bytes() {
         ..TARGET
     };
     assert_eq!(
-        control_running(expected, ApplicationControl::Activate(0), |_| Some(
-            FakeApplication::new(&sent)
-        )),
+        control_running(
+            expected,
+            ApplicationControl::Activate(NSApplicationActivationOptions::empty()),
+            |_| Some(FakeApplication::new(&sent))
+        ),
         Err(Error::ProcessIdentityUnavailable)
     );
 
@@ -268,8 +289,8 @@ fn recorded_identity_needs_a_creation_token_and_matching_identifier_bytes() {
 #[test]
 fn requests_use_the_revalidated_application_and_report_rejection() {
     let requests = [
-        ApplicationControl::Activate(0),
-        ApplicationControl::Activate(usize::MAX),
+        ApplicationControl::Activate(NSApplicationActivationOptions::empty()),
+        ApplicationControl::Activate(NSApplicationActivationOptions::ActivateAllWindows),
         ApplicationControl::Hide,
         ApplicationControl::Terminate,
         ApplicationControl::ForceTerminate,

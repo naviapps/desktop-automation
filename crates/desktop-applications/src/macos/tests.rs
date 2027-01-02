@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 
 use super::*;
@@ -146,6 +148,31 @@ fn launch_date_preserves_existing_rounded_epoch_token() {
 }
 
 #[test]
+fn the_kernel_reports_the_start_time_of_live_processes() {
+    let own = i32::try_from(std::process::id()).unwrap();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let started = process_start_time(own).unwrap();
+    assert!(started > 0 && u128::from(started) <= now.as_micros());
+    assert_eq!(process_start_time(own), Some(started));
+    assert!(process_start_time(1).is_some_and(|first| first < started));
+    for invalid in [-1, 0, i32::MAX] {
+        assert_eq!(process_start_time(invalid), None);
+    }
+}
+
+#[test]
+fn every_running_application_has_a_start_time() {
+    autoreleasepool(|_| {
+        for application in native_running_applications(&NSWorkspace::sharedWorkspace()) {
+            // AppKit can list a process that has quit.
+            if process_start_time(application.processIdentifier()).is_some() {
+                assert!(start_time(&application) > 0, "{:?}", snapshot(&application));
+            }
+        }
+    });
+}
+
+#[test]
 fn current_and_pid_queries_agree_with_appkit() {
     autoreleasepool(|_| {
         // The test only observes its own process, which may lack a Launch Services registration.
@@ -154,9 +181,7 @@ fn current_and_pid_queries_agree_with_appkit() {
         let expected = (pid > 0 && !native.isTerminated()).then(|| ApplicationSnapshot {
             identity: ProcessIdentity {
                 process_id: pid as u32,
-                start_time: native
-                    .launchDate()
-                    .map_or(0, |date| launch_token(date.timeIntervalSince1970())),
+                start_time: start_time(&native),
             },
             identifier: native
                 .bundleIdentifier()

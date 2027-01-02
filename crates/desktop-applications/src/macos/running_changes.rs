@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    ffi::c_void,
+    ffi::{CString, c_void},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::{NonNull, null_mut},
     sync::{
@@ -31,11 +31,11 @@ fn observer_class() -> (&'static AnyClass, &'static Ivar) {
     // Register the private class without define_class!'s exported linker symbols.
     static CLASS: OnceLock<(&AnyClass, &Ivar)> = OnceLock::new();
     *CLASS.get_or_init(|| {
-        let mut class = ClassBuilder::new(
-            c"NAVDesktopApplicationsRunningChangesObserver",
-            NSObject::class(),
-        )
-        .expect("unique running application observer class");
+        // Another copy of this crate in the process needs a class of its own.
+        let name = CString::new(format!("NAVRunningChangesObserver{:p}", &CLASS))
+            .expect("a class name without NUL");
+        let mut class = ClassBuilder::new(&name, NSObject::class())
+            .expect("unique running application observer class");
         class.add_ivar::<*mut c_void>(c"state");
         // SAFETY: These implementations match the inherited NSObject selectors.
         unsafe {

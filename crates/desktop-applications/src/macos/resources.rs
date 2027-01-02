@@ -1,6 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
-use crate::{IdentifierKind, ResourceCache, ResourceIdentity};
+use crate::IdentifierKind;
 use dispatch2::MainThreadBound;
 use objc2::{
     MainThreadMarker, Message,
@@ -17,6 +17,10 @@ use crate::macos::{
     copy_string, installed_application_url, observe_resource_changes,
     running_display_name_with_bundle_identifier,
 };
+
+mod cache;
+
+use cache::{ResourceCache, ResourceIdentity};
 
 /// Main-thread display names and native icons with an independently owned cache.
 pub struct ApplicationResources {

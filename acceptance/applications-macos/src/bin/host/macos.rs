@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use block2::StackBlock;
 use desktop_applications::macos::{
     ApplicationControl, ApplicationResources, ControlError, EventSubscription,
-    NSRunningApplication, NSURL, NSWorkspace, NSWorkspaceOpenConfiguration, OpeningSource,
-    OpeningTarget, ResolvedOpening, RunningInstance, control_application,
-    native_running_application, native_running_applications_with_bundle_identifier,
-    observe_application_events, request_opening, resolve_opening,
-    running_applications_with_bundle_identifier,
+    NSApplicationActivationOptions, NSRunningApplication, NSURL, NSWorkspace,
+    NSWorkspaceOpenConfiguration, OpeningSource, OpeningTarget, ResolvedOpening, RunningInstance,
+    control_application, native_running_application,
+    native_running_applications_with_bundle_identifier, observe_application_events,
+    request_opening, resolve_opening, running_applications_with_bundle_identifier,
 };
 use desktop_applications::{ApplicationEvent, ApplicationSnapshot, Lifecycle};
 use desktop_applications_macos_acceptance::TargetReceipt;
@@ -300,16 +300,20 @@ fn start_target(
         &fixture.workspace,
         opening.url(),
         opening.configuration(),
-        move |accepted| {
-            let _ = sent.send(accepted);
+        move |result| {
+            let _ = sent.send(result);
         },
     );
-    let accepted = wait_for(
+    let opened = wait_for(
         WAIT_TIMEOUT,
         "Native launch callback did not arrive",
         || received.try_recv().ok(),
     )?;
-    require(accepted, "Native launch was rejected")?;
+    let opened = opened.map_err(|error| format!("Native launch was rejected: {error}"))?;
+    require(
+        opened.identity.start_time != 0,
+        "The opened application has no start time",
+    )?;
     wait_for(
         WAIT_TIMEOUT,
         "Expected the fixture-owned running application",
@@ -474,7 +478,9 @@ fn accept_lifecycle(fixture: &Fixture) -> AcceptanceResult {
             }
             Err(error) => return Err(format!("Owned hide request failed: {error:?}").into()),
         }
-        let _ = control(ApplicationControl::Activate(0));
+        let _ = control(ApplicationControl::Activate(
+            NSApplicationActivationOptions::empty(),
+        ));
         if accepts_close {
             running_changes::accept_running_application_changes(
                 fixture, &owned, &command, &receipt,

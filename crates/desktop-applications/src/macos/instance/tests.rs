@@ -4,7 +4,7 @@ use super::*;
 
 struct Record {
     process_identifier: i32,
-    launch_date: Option<f64>,
+    start_time: u64,
     terminated: Cell<bool>,
 }
 
@@ -12,7 +12,7 @@ impl Default for Record {
     fn default() -> Self {
         Self {
             process_identifier: 42,
-            launch_date: Some(100.0),
+            start_time: 100,
             terminated: Cell::new(false),
         }
     }
@@ -27,8 +27,8 @@ impl ApplicationRecord for Rc<Record> {
         Some(String::from("com.example.app"))
     }
 
-    fn launch_date(&self) -> Option<f64> {
-        self.launch_date
+    fn start_time(&self) -> u64 {
+        self.start_time
     }
 
     fn is_terminated(&self) -> bool {
@@ -37,7 +37,7 @@ impl ApplicationRecord for Rc<Record> {
 }
 
 #[test]
-fn capture_requires_the_requested_live_process_and_its_launch_date() {
+fn capture_requires_the_requested_live_process_and_its_start_time() {
     for (requested_pid, record) in [
         (
             0,
@@ -57,7 +57,7 @@ fn capture_requires_the_requested_live_process_and_its_launch_date() {
         (
             42,
             Record {
-                launch_date: None,
+                start_time: 0,
                 ..Record::default()
             },
         ),
@@ -67,7 +67,7 @@ fn capture_requires_the_requested_live_process_and_its_launch_date() {
 }
 
 #[test]
-fn matches_requires_exact_launch_date_and_a_live_candidate() {
+fn matches_requires_exact_start_time_and_a_live_candidate() {
     let instance = RecordedInstance::capture(42, Rc::new(Record::default())).unwrap();
     assert_eq!(instance.process_identifier, 42);
     assert_eq!(
@@ -83,11 +83,11 @@ fn matches_requires_exact_launch_date_and_a_live_candidate() {
             ..Record::default()
         },
         Record {
-            launch_date: Some(100.0_f64.next_up()),
+            start_time: 101,
             ..Record::default()
         },
         Record {
-            launch_date: None,
+            start_time: 0,
             ..Record::default()
         },
         Record {

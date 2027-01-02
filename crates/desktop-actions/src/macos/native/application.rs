@@ -79,8 +79,8 @@ pub(crate) fn launch(
                 &workspace,
                 opening.url(),
                 opening.configuration(),
-                move |accepted| {
-                    complete(if accepted {
+                move |result| {
+                    complete(if result.is_ok() {
                         ActionResult::success()
                     } else {
                         opening_rejected(source)
@@ -152,6 +152,7 @@ fn resolution_failed(error: OpeningError) -> ActionResult {
         Registered(_) => opening_rejected(OpeningSource::Registered),
         ExplicitPath(_) => opening_rejected(OpeningSource::ExplicitPath),
         Named(_) => opening_rejected(OpeningSource::Named),
+        _ => failure(ErrorCode::OpenFailed, "Failed to launch application", None),
     }
 }
 

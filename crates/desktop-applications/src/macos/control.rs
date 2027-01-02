@@ -14,8 +14,8 @@ use crate::macos::{
 /// An AppKit request to send to a revalidated running application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplicationControl {
-    /// The raw bits of `NSApplicationActivationOptions`.
-    Activate(usize),
+    /// Bring the application to the front.
+    Activate(NSApplicationActivationOptions),
     /// Hide the application.
     Hide,
     /// Ask the application to quit.
@@ -26,6 +26,7 @@ pub enum ApplicationControl {
 
 /// Why an application could not be controlled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ControlError {
     /// The process ID is not positive.
     InvalidProcessIdentifier,
@@ -61,7 +62,7 @@ impl fmt::Display for ControlError {
                 "Application bundle identifier does not match"
             }
             Self::RequestRejected => "AppKit rejected the application control request",
-            Self::ProcessIdentityUnavailable => "Process creation token is unavailable",
+            Self::ProcessIdentityUnavailable => "Process start time is unavailable",
             Self::ProcessIdentityMismatch => "Application process identity changed",
         })
     }
@@ -89,7 +90,7 @@ impl From<ValidationError> for ControlError {
 /// AppKit accepted the request.
 pub fn activate_current_application(
     _main_thread: MainThreadMarker,
-    options: usize,
+    options: NSApplicationActivationOptions,
 ) -> Result<(), ControlError> {
     autoreleasepool(|_| activate_current(Some(native_current_application()), options))
 }
@@ -131,9 +132,7 @@ impl RunningApplication for Retained<NSRunningApplication> {
 
     fn request(&self, request: ApplicationControl) -> bool {
         match request {
-            ApplicationControl::Activate(options) => {
-                self.activateWithOptions(NSApplicationActivationOptions::from_bits_retain(options))
-            }
+            ApplicationControl::Activate(options) => self.activateWithOptions(options),
             ApplicationControl::Hide => self.hide(),
             ApplicationControl::Terminate => self.terminate(),
             ApplicationControl::ForceTerminate => self.forceTerminate(),
@@ -161,7 +160,7 @@ fn live_application<T: RunningApplication>(
 
 fn activate_current(
     candidate: Option<impl RunningApplication>,
-    options: usize,
+    options: NSApplicationActivationOptions,
 ) -> Result<(), ControlError> {
     let application = live_application(candidate, None)?;
     request_result(application.request(ApplicationControl::Activate(options)))

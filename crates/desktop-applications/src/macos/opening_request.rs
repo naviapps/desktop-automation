@@ -1,8 +1,8 @@
 use std::sync::{Mutex, PoisonError};
 
-use crate::macos::opening::OpeningError;
+use crate::{ApplicationSnapshot, macos::opening::OpeningError};
 
-type OpeningResult = Result<bool, OpeningError>;
+type OpeningResult = Result<ApplicationSnapshot, OpeningError>;
 type Completion = Box<dyn FnOnce(OpeningResult) + Send>;
 
 #[derive(Default)]
@@ -53,9 +53,9 @@ impl OpeningRequest {
         self.finish(Err(OpeningError::Cancelled));
     }
 
-    /// Records AppKit's acceptance result if the request is still pending.
-    pub fn complete(&self, accepted: bool) {
-        self.finish(Ok(accepted));
+    /// Records the result of AppKit if the request is still pending.
+    pub fn complete(&self, result: Result<ApplicationSnapshot, OpeningError>) {
+        self.finish(result);
     }
 
     fn finish(&self, result: OpeningResult) {
@@ -85,6 +85,27 @@ mod tests {
     };
 
     use super::*;
+    use crate::ProcessIdentity;
+
+    fn opened() -> OpeningResult {
+        Ok(ApplicationSnapshot {
+            identity: ProcessIdentity {
+                process_id: 42,
+                start_time: 100,
+            },
+            identifier: None,
+            display_name: None,
+            terminated: false,
+        })
+    }
+
+    fn rejected() -> OpeningResult {
+        Err(OpeningError::Rejected {
+            domain: "NSCocoaErrorDomain".into(),
+            code: 256,
+            description: "The application could not be opened.".into(),
+        })
+    }
 
     #[test]
     fn cancellation_before_begin_skips_dispatch_and_delivers_once() {
@@ -92,10 +113,10 @@ mod tests {
         let (send, receive) = mpsc::channel();
 
         request.cancel();
-        request.complete(true);
+        request.complete(opened());
         assert!(!request.begin(move |result| send.send(result).unwrap()));
         assert!(!request.begin(|_| panic!("duplicate begin delivered a result")));
-        request.complete(false);
+        request.complete(rejected());
         request.cancel();
 
         assert_eq!(receive.try_recv(), Ok(Err(OpeningError::Cancelled)));
@@ -115,27 +136,27 @@ mod tests {
         assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Disconnected));
 
         assert!(next.begin(move |result| send_next.send(result).unwrap()));
-        request.complete(true);
-        request.complete(false);
+        request.complete(opened());
+        request.complete(rejected());
         assert_eq!(receive_next.try_recv(), Err(mpsc::TryRecvError::Empty));
 
-        next.complete(false);
-        assert_eq!(receive_next.try_recv(), Ok(Ok(false)));
+        next.complete(rejected());
+        assert_eq!(receive_next.try_recv(), Ok(rejected()));
     }
 
     #[test]
     fn completion_wins_later_cancellation_and_duplicate_callbacks() {
-        for accepted in [true, false] {
+        for (result, late) in [(opened(), rejected()), (rejected(), opened())] {
             let request = OpeningRequest::new();
             let (send, receive) = mpsc::channel();
 
             assert!(request.begin(move |result| send.send(result).unwrap()));
             assert!(!request.begin(|_| panic!("duplicate begin replaced the completion")));
-            request.complete(accepted);
+            request.complete(result.clone());
             request.cancel();
-            request.complete(!accepted);
+            request.complete(late);
 
-            assert_eq!(receive.try_recv(), Ok(Ok(accepted)));
+            assert_eq!(receive.try_recv(), Ok(result));
             assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Disconnected));
         }
     }
@@ -173,13 +194,13 @@ mod tests {
                 });
                 scope.spawn(|| {
                     start.wait();
-                    request.complete(true);
+                    request.complete(opened());
                 });
             });
 
             assert!(matches!(
                 receive.try_recv(),
-                Ok(Ok(true) | Err(OpeningError::Cancelled))
+                Ok(Ok(_) | Err(OpeningError::Cancelled))
             ));
             assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Disconnected));
         }
@@ -198,16 +219,16 @@ mod tests {
             let dispatch = request.begin(move |result| {
                 assert!(reentrant.state.try_lock().is_ok());
                 reentrant.cancel();
-                reentrant.complete(false);
+                reentrant.complete(rejected());
                 send.send(result).unwrap();
             });
             assert_ne!(dispatch, cancel_before_begin);
-            request.complete(true);
+            request.complete(opened());
 
             let expected = if cancel_before_begin {
                 Err(OpeningError::Cancelled)
             } else {
-                Ok(true)
+                opened()
             };
             assert_eq!(receive.try_recv(), Ok(expected));
             assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Disconnected));

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use desktop_applications::ApplicationSnapshot;
 use desktop_applications::macos::{
     NSWorkspaceOpenConfiguration, OpeningError, OpeningRequest, OpeningSource, OpeningTarget,
     ResolvedOpening, request_opening,
@@ -18,7 +19,7 @@ struct Callbacks {
     forwarded: usize,
 }
 
-type Completion = (Result<bool, OpeningError>, usize);
+type Completion = (Result<ApplicationSnapshot, OpeningError>, usize);
 
 struct DispatchedOpening {
     callbacks: Arc<Mutex<Callbacks>>,
@@ -53,9 +54,9 @@ impl DispatchedOpening {
             &fixture.workspace,
             opening.url(),
             opening.configuration(),
-            move |accepted| {
-                state.lock().unwrap().arrivals.push(accepted);
-                request.complete(accepted);
+            move |result| {
+                state.lock().unwrap().arrivals.push(result.is_ok());
+                request.complete(result);
                 state.lock().unwrap().forwarded += 1;
             },
         );
@@ -137,9 +138,10 @@ pub fn accept_opening_cancellation(fixture: &Fixture) -> AcceptanceResult {
         )?;
         prepare(next.configuration(), &next_receipt)?;
         dispatched.push(DispatchedOpening::dispatch(fixture, &next, false)?);
+        let (result, arrivals) =
+            dispatched[1].result(WAIT_TIMEOUT, "The independent launch did not complete")?;
         require(
-            dispatched[1].result(WAIT_TIMEOUT, "The independent launch did not complete")?
-                == (Ok(true), 1),
+            result.is_ok() && arrivals == 1,
             "Independent next launch did not complete from its own accepted AppKit callback",
         )?;
         wait(

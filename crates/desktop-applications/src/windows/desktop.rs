@@ -1,12 +1,18 @@
 use crate::windows::{
-    Error, WindowOwner, can_request_graceful_close, finish_foreground_sample, sample_applications,
+    Error, WindowOwner, can_request_graceful_close, finish_foreground_sample, keep_running,
+    sample_applications,
 };
 use crate::{
     ApplicationIdentifier, ApplicationSnapshot, ApplicationState, IdentifierKind, ProcessIdentity,
     validate_target,
 };
 use std::path::Path;
-use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+    System::Threading::*,
+    UI::WindowsAndMessaging::*,
+};
 
 const PROCESS_PATH_CAPACITY: usize = 32_768;
 
@@ -147,6 +153,32 @@ fn window_owner(hwnd: HWND) -> Option<WindowOwner> {
     })
 }
 
+fn belongs_to_application(hwnd: HWND) -> bool {
+    let mut class = [0; 32];
+    let length = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+    match String::from_utf16_lossy(&class[..length.max(0) as usize]).as_str() {
+        // The desktop and the taskbar.
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => false,
+        // A suspended Store application keeps a hidden window. Other windows that
+        // Windows hides this way are on another virtual desktop.
+        "ApplicationFrameWindow" | "Windows.UI.Core.CoreWindow" => !is_cloaked(hwnd),
+        _ => true,
+    }
+}
+
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0_u32;
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    result >= 0 && cloaked != 0
+}
+
 fn visit_windows<F>(process_id: Option<u32>, visit: F) -> Result<(), Error>
 where
     F: FnMut(OwnedWindow),
@@ -157,6 +189,7 @@ where
             && unsafe { GetWindow(hwnd, GW_OWNER) }.is_null()
             && let Some(owner) = window_owner(hwnd)
             && process_id.is_none_or(|pid| pid == owner.process_id)
+            && belongs_to_application(hwnd)
         {
             visit(OwnedWindow { hwnd, owner });
         }
@@ -177,8 +210,11 @@ where
     Ok(())
 }
 
-/// Enumerates applications owning visible unowned top-level windows. Services,
-/// background-only processes and inaccessible processes are intentionally absent.
+/// Returns the applications that show a window, including minimized ones and
+/// those on other virtual desktops. Processes that cannot be read are left out.
+///
+/// The display name is the name of the executable. Store applications share the
+/// process `ApplicationFrameHost`.
 pub fn running_applications() -> Result<Vec<ApplicationSnapshot>, Error> {
     running_applications_with_buffer(&mut Vec::new())
 }
@@ -222,16 +258,25 @@ fn foreground_sample<'a, T>(
     )
 }
 
-/// Samples one visible desktop without reallocating the process path scratch
-/// buffer for every poll. The observer owns the result and any prior baseline.
+/// Takes the samples for an [`ApplicationObservation`](crate::ApplicationObservation).
+///
+/// An application is in the sample from when it first shows a window until its
+/// process ends, even if it closes or hides the window.
 #[derive(Default)]
-pub struct ObservationSampler(Vec<u16>);
+pub struct ObservationSampler {
+    applications: Vec<ApplicationSnapshot>,
+    path: Vec<u16>,
+}
 
 impl ObservationSampler {
     /// Records the running applications and the frontmost one.
     pub fn sample(&mut self) -> Result<ApplicationState, Error> {
-        let applications = running_applications_with_buffer(&mut self.0)?;
-        let frontmost = foreground_sample(&mut self.0, ProcessCapture::validated_identity)
+        let mut applications = running_applications_with_buffer(&mut self.path)?;
+        keep_running(&self.applications, &mut applications, |pid| {
+            application_with_buffer(pid, &mut self.path)
+        });
+        self.applications.clone_from(&applications);
+        let frontmost = foreground_sample(&mut self.path, ProcessCapture::validated_identity)
             .ok()
             .filter(|identity| applications.iter().any(|app| app.identity == *identity));
         Ok(ApplicationState {
@@ -252,7 +297,8 @@ fn checked(
     Ok(process)
 }
 
-/// Asks Windows to bring the application's first window to the front.
+/// Asks Windows to bring the application's first window to the front. A minimized
+/// window is restored.
 pub fn activate(target: &ApplicationSnapshot) -> Result<(), Error> {
     let mut path = Vec::new();
     let process = checked(target, false, &mut path)?;
@@ -265,6 +311,9 @@ pub fn activate(target: &ApplicationSnapshot) -> Result<(), Error> {
     window.owner.request(
         || window_owner(window.hwnd),
         || {
+            if unsafe { IsIconic(window.hwnd) } != 0 {
+                unsafe { ShowWindowAsync(window.hwnd, SW_RESTORE) };
+            }
             if unsafe { SetForegroundWindow(window.hwnd) } == 0 {
                 return Err(Error::RequestRejected);
             }
@@ -273,8 +322,8 @@ pub fn activate(target: &ApplicationSnapshot) -> Result<(), Error> {
     )
 }
 
-/// Graceful termination queues WM_CLOSE for the application's visible root
-/// windows. The application may refuse, prompt to save, or keep running.
+/// Asks each window to close, or ends the process if `force` is set. An application
+/// that is asked can refuse, offer to save, or keep running.
 pub fn terminate(target: &ApplicationSnapshot, force: bool) -> Result<(), Error> {
     if target.identity.process_id == unsafe { GetCurrentProcessId() } {
         return Err(Error::InvalidInput);

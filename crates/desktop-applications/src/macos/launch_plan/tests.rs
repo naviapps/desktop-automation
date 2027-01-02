@@ -1,6 +1,4 @@
-use desktop_applications::{
-    LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_launch, select_display_name,
-};
+use super::*;
 
 #[test]
 fn macos_launch_plans_paths_and_orders_installed_lookups() {
@@ -65,23 +63,6 @@ fn installed_names_keep_their_spelling_and_follow_foundation_extension_rules() {
             Some(expected),
             "{target:?}"
         );
-    }
-}
-
-#[test]
-fn only_an_unresolved_registration_lookup_falls_back_to_the_installed_name() {
-    use RegistrationFailure::*;
-
-    for (error, another_registration, installed_name) in [
-        (InvalidApplicationBundleUrl, true, false),
-        (ApplicationBundleNotFound, true, false),
-        (InvalidBundleIdentifier, false, true),
-        (InstalledApplicationNotFound, false, true),
-        (RequestRejected, false, false),
-    ] {
-        let fallback = error.fallback();
-        assert_eq!(fallback.try_another_registration, another_registration);
-        assert_eq!(fallback.try_installed_name, installed_name);
     }
 }
 

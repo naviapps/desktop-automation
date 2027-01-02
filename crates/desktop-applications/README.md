@@ -82,6 +82,8 @@ An `OpeningTarget` is a bundle, a registered bundle identifier, or text from the
 or an identifier. `OpeningRequest` reports one result: AppKit finished or you cancelled, whichever
 comes first. AppKit can still open an application after you cancel.
 
+AppKit updates the lists of running applications only while the main run loop runs.
+
 A request succeeds when AppKit accepts it. The application can take time to react or refuse to quit.
 
 ## Windows
@@ -115,8 +117,11 @@ fn watch() -> Result<(), Error> {
 `normalize_executable_path` and `same_executable_path_key` in the crate root compare executable paths.
 They also work on other systems, without looking at the files.
 
-Only applications with a visible window are listed, so one that was already running can be reported as
-launched when it shows a window. `terminate` asks each window to close, unless you force it. Windows
+`running_applications` lists only applications that show a window. `ObservationSampler` adds an
+application when it first shows a window and keeps it until its process ends. Store applications share
+the process `ApplicationFrameHost`.
+
+`terminate` asks each window to close, unless you force it. Windows
 can refuse to activate an application while the user works in another one.
 
 ## License
