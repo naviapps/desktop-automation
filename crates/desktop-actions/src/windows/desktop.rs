@@ -13,11 +13,15 @@ use std::{
     },
     time::Instant,
 };
-use window_management::windows as windowing;
+use window_management::{Error, Window};
 use windows_sys::Win32::{
     Foundation::*,
     System::{Com::*, Shutdown::LockWorkStation, Threading::GetCurrentProcessId},
-    UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
+    UI::{
+        Input::KeyboardAndMouse::*,
+        Shell::*,
+        WindowsAndMessaging::{GetForegroundWindow, SW_SHOWNORMAL},
+    },
 };
 
 fn failure(code: ErrorCode, message: &str, native_code: Option<i64>) -> ActionResult {
@@ -50,25 +54,48 @@ fn unsupported() -> ActionResult {
         None,
     )
 }
-fn window_failure(error: windowing::Error) -> ActionResult {
+fn window_failure(error: Error) -> ActionResult {
     match error {
-        windowing::Error::Unavailable => failure(
+        Error::WindowNotFound | Error::DisplayNotFound => failure(
             ErrorCode::NotFound,
-            "Requested window or screen is unavailable",
+            "Requested window or display is unavailable",
             None,
         ),
-        windowing::Error::InvalidInput => failure(
+        Error::InvalidInput | Error::Unsupported => failure(
             ErrorCode::InvalidInput,
             "Invalid window operation input",
             None,
         ),
-        windowing::Error::TargetChanged => failure(
-            ErrorCode::NativeFailed,
-            "Window identity changed before the operation",
-            None,
-        ),
-        windowing::Error::Native(code) => native_failure("Native window operation failed", code),
+        Error::PermissionDenied => {
+            native_failure("Native window operation failed", ERROR_ACCESS_DENIED)
+        }
+        Error::System(code) => native_failure("Native window operation failed", code as u32),
+        error => failure(ErrorCode::NativeFailed, &error.to_string(), None),
     }
+}
+
+/// What tells a window apart from a later one that gets the same handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WindowIdentity {
+    handle: isize,
+    process: u32,
+    thread: u32,
+}
+
+impl From<&Window> for WindowIdentity {
+    fn from(window: &Window) -> Self {
+        Self {
+            handle: window.handle(),
+            process: window.process_id(),
+            thread: window.thread_id(),
+        }
+    }
+}
+
+/// The desktop and the taskbar count too, because keys also go there.
+fn foreground_window() -> Result<WindowIdentity, Error> {
+    Window::from_handle(unsafe { GetForegroundWindow() } as isize)
+        .map(|window| WindowIdentity::from(&window))
 }
 fn application_failure(error: applications::Error) -> ActionResult {
     match error {
@@ -95,12 +122,6 @@ fn application_failure(error: applications::Error) -> ActionResult {
 }
 struct EffectFailure(ActionResult);
 
-impl From<windowing::Error> for EffectFailure {
-    fn from(error: windowing::Error) -> Self {
-        Self(window_failure(error))
-    }
-}
-
 impl From<applications::Error> for EffectFailure {
     fn from(error: applications::Error) -> Self {
         Self(application_failure(error))
@@ -121,14 +142,14 @@ pub fn execute_for_target(
     action: &ActionRequest,
     cancelled: &AtomicBool,
     application: &ApplicationSnapshot,
-    window: windowing::WindowIdentity,
+    window: &Window,
 ) -> Option<ActionExecutionReport> {
     execute_with_target(
         action,
         cancelled,
         Some(Target {
             application,
-            window,
+            window: window.into(),
         }),
     )
 }
@@ -137,7 +158,7 @@ pub fn execute_for_target(
 #[derive(Clone)]
 pub struct ForegroundTarget {
     application: ApplicationSnapshot,
-    window: windowing::WindowIdentity,
+    window: WindowIdentity,
 }
 
 impl ForegroundTarget {
@@ -153,12 +174,12 @@ impl ForegroundTarget {
     }
 
     fn capture_matching(expected_process: Option<u32>) -> Option<Self> {
-        let window = windowing::foreground_window_identity().ok()?;
+        let window = foreground_window().ok()?;
         let application = crate::windows::target::capture_application(
             window.process,
             expected_process,
             |process| applications::application(process).ok(),
-            || windowing::foreground_window_identity() == Ok(window),
+            || foreground_window() == Ok(window),
         )?;
         Some(Self {
             application,
@@ -187,14 +208,21 @@ impl ForegroundTarget {
         action: &ActionRequest,
         cancelled: &AtomicBool,
     ) -> Option<ActionExecutionReport> {
-        execute_for_target(action, cancelled, &self.application, self.window)
+        execute_with_target(
+            action,
+            cancelled,
+            Some(Target {
+                application: &self.application,
+                window: self.window,
+            }),
+        )
     }
 }
 
 #[derive(Clone, Copy)]
 struct Target<'a> {
     application: &'a ApplicationSnapshot,
-    window: windowing::WindowIdentity,
+    window: WindowIdentity,
 }
 
 fn target_changed() -> ActionResult {
@@ -219,7 +247,7 @@ fn check_target(cancelled: &AtomicBool, target: Option<Target<'_>>) -> Result<()
     check_target_with(
         cancelled,
         target,
-        windowing::foreground_window_identity,
+        foreground_window,
         applications::application,
     )
 }
@@ -227,7 +255,7 @@ fn check_target(cancelled: &AtomicBool, target: Option<Target<'_>>) -> Result<()
 fn check_target_with(
     cancelled: &AtomicBool,
     target: Target<'_>,
-    mut query_window: impl FnMut() -> Result<windowing::WindowIdentity, windowing::Error>,
+    mut query_window: impl FnMut() -> Result<WindowIdentity, Error>,
     query_application: impl FnOnce(u32) -> Result<ApplicationSnapshot, applications::Error>,
 ) -> Result<(), ActionResult> {
     if cancelled.load(Ordering::Acquire) {
@@ -339,7 +367,7 @@ fn effect(method: &Method, cancelled: &AtomicBool, target: Option<Target<'_>>) -
             if let Some(target) = target {
                 apply(target.window)
             } else {
-                foreground_window_effect(cancelled, windowing::foreground_window_identity, apply)
+                foreground_window_effect(cancelled, foreground_window, apply)
             }
         }
         Method::LockSession {} => {
@@ -383,8 +411,8 @@ fn folder_metadata_failure(error: std::io::Error) -> ActionResult {
 
 fn foreground_window_effect(
     cancelled: &AtomicBool,
-    query: impl FnOnce() -> Result<windowing::WindowIdentity, windowing::Error>,
-    apply: impl FnOnce(windowing::WindowIdentity) -> ActionResult,
+    query: impl FnOnce() -> Result<WindowIdentity, Error>,
+    apply: impl FnOnce(WindowIdentity) -> ActionResult,
 ) -> ActionResult {
     let current = query();
     if cancelled.load(Ordering::Acquire) {
@@ -392,7 +420,7 @@ fn foreground_window_effect(
     }
     match current {
         Ok(current) => apply(current),
-        Err(windowing::Error::Unavailable) => ActionResult::Skipped {
+        Err(Error::WindowNotFound) => ActionResult::Skipped {
             skip_reason: SkipReason::NoFocusedWindow,
         },
         Err(error) => window_failure(error),
@@ -401,60 +429,45 @@ fn foreground_window_effect(
 
 fn apply_window_effect(
     method: &Method,
-    window: windowing::WindowIdentity,
+    window: WindowIdentity,
     cancelled: &AtomicBool,
     target: Option<Target<'_>>,
 ) -> ActionResult {
     if let Err(error) = check_target(cancelled, target) {
         return error;
     }
-    let guard = || {
-        check_target(cancelled, target).map_err(EffectFailure)?;
-        if target.is_none() {
-            let current = windowing::foreground_window_identity();
-            if cancelled.load(Ordering::Acquire) {
-                return Err(EffectFailure(cancelled_failure()));
-            }
-            if current != Ok(window) {
-                return Err(EffectFailure(window_failure(
-                    windowing::Error::TargetChanged,
-                )));
-            }
+    if target.is_none() {
+        let current = foreground_window();
+        if cancelled.load(Ordering::Acquire) {
+            return cancelled_failure();
         }
-        Ok(())
-    };
-    match method {
-        Method::WindowClose {} => {
-            if window.process == unsafe { GetCurrentProcessId() } {
-                return failure(
-                    ErrorCode::InvalidInput,
-                    "Refusing to close the executor's own window",
-                    None,
-                );
-            }
-            windowing::request_close_guarded(window, guard).map(|_| ActionResult::success())
+        if current != Ok(window) {
+            return target_changed();
         }
-        Method::WindowMinimize {} => {
-            windowing::set_state_guarded(window, windowing::WindowState::Minimized, guard)
-                .map(|_| ActionResult::success())
-        }
-        Method::WindowPlacement { request } => windowing::place_guarded(
-            window,
-            *request,
-            window_management::DisplayFallback::None,
-            guard,
-        )
-        .map(|_| ActionResult::success()),
-        Method::WindowMove { request } => windowing::move_to_adjacent_display_guarded(
-            window,
-            *request,
-            window_management::DisplayFallback::None,
-            guard,
-        )
-        .map(|_| ActionResult::success()),
-        _ => unreachable!(),
     }
-    .unwrap_or_else(|error| error.0)
+    if matches!(method, Method::WindowClose {})
+        && window.process == unsafe { GetCurrentProcessId() }
+    {
+        return failure(
+            ErrorCode::InvalidInput,
+            "Refusing to close the executor's own window",
+            None,
+        );
+    }
+    Window::from_handle(window.handle)
+        .and_then(|found| {
+            if WindowIdentity::from(&found) != window {
+                return Err(Error::WindowNotFound);
+            }
+            match method {
+                Method::WindowClose {} => found.close(),
+                Method::WindowMinimize {} => found.set_minimized(true),
+                Method::WindowPlacement { request } => found.place(*request),
+                Method::WindowMove { request } => found.move_to_display(*request),
+                _ => unreachable!("only window methods are admitted"),
+            }
+        })
+        .map_or_else(window_failure, |()| ActionResult::success())
 }
 
 #[cfg(test)]
@@ -481,16 +494,13 @@ fn post(
             None,
         )
     };
-    let window = match expected.map_or_else(windowing::foreground_window_identity, |target| {
-        Ok(target.window)
-    }) {
+    let window = match expected.map_or_else(foreground_window, |target| Ok(target.window)) {
         Ok(window) => window,
-        Err(windowing::Error::Unavailable) => {
+        Err(Error::WindowNotFound) => {
             return ActionResult::Skipped {
                 skip_reason: SkipReason::NoFrontmostApplication,
             };
         }
-        Err(windowing::Error::TargetChanged) => return foreground_changed(),
         Err(error) => return window_failure(error),
     };
     let virtual_key = match key {
@@ -525,7 +535,7 @@ fn post(
     };
     // All process metadata validation precedes sampling the keyboard. Only
     // lightweight foreground and cancellation checks remain before insertion.
-    let current = windowing::foreground_window_identity();
+    let current = foreground_window();
     if cancelled.load(Ordering::Acquire) {
         return cancelled_failure();
     }

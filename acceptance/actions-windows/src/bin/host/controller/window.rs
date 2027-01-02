@@ -11,10 +11,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use window_management::windows::{self as wm, WindowIdentity, WindowState};
 use window_management::{
-    CycleDirection, DisplayArea, DisplayFallback, DisplayTarget, MoveRequest, Placement,
-    PlacementRequest, Rect, WindowFilter, placement_frame,
+    Direction, DisplayTarget, Placement, PlacementRequest, Rect, displays, on_screen_windows,
 };
 use windows_sys::{
     Win32::{
@@ -96,7 +94,7 @@ fn cycle_desktop(context: &Context, identity: WindowIdentity, cycle: usize) -> R
             "Show desktop request failed.",
         )?;
         wait(
-            || wm::window(identity).is_ok_and(|window| window.minimized),
+            || is_minimized(identity) == Some(true),
             "native Show Desktop hid the owned window",
         )?;
         thread::sleep(SHELL_INTERACTION);
@@ -129,7 +127,7 @@ fn cycle_desktop(context: &Context, identity: WindowIdentity, cycle: usize) -> R
                         omitted_changes += 1;
                     }
                 }
-                wm::window(identity).is_ok_and(|window| !window.minimized)
+                is_minimized(identity) == Some(false)
             },
             "owned window restored by Show Desktop",
         )?;
@@ -153,10 +151,15 @@ fn cycle_desktop(context: &Context, identity: WindowIdentity, cycle: usize) -> R
 }
 
 fn restore_owned_window(identity: WindowIdentity) -> Result<()> {
-    if wm::window(identity)?.minimized {
-        wm::set_state(identity, WindowState::Normal)?;
+    let window = owned_window(identity)?;
+    if window.is_minimized()? {
+        window.set_minimized(false)?;
     }
     Ok(())
+}
+
+fn is_minimized(identity: WindowIdentity) -> Option<bool> {
+    owned_window(identity).ok()?.is_minimized().ok()
 }
 
 fn screenshot_directory() -> Result<PathBuf> {
@@ -285,29 +288,21 @@ pub(super) fn desktop_and_placement(context: &Context, identity: WindowIdentity)
     check_screenshot(context, identity)?;
 
     context.focus(identity)?;
-    let screens = wm::displays()?;
-    let original = wm::window(identity)?.frame;
+    let screens = displays()?;
+    let original = owned_window(identity)?.frame()?;
     let placement = PlacementRequest {
-        placement: Placement::Grid {
-            columns: 2,
-            rows: 1,
-            column: 0,
-            row: 0,
-            column_span: 1,
-            row_span: 1,
-        },
-        display: DisplayTarget::ContainingWindow {},
-        area: DisplayArea::Visible,
         inset: 6.0,
+        ..Placement::cell(2, 1, 0, 0).into()
     };
-    let expected = placement_frame(placement, original, &screens, DisplayFallback::None)
+    let expected = placement
+        .frame(original, &screens)
         .ok_or("Missing placement display.")?;
     context.require_foreground(identity)?;
     let applied = context.request(ActionRequest::new(
         ActionKind::WindowPlacement,
         Some(ActionInput::WindowPlacement(placement)),
     )?)?;
-    let placed = wm::window(identity)?.frame;
+    let placed = owned_window(identity)?.frame()?;
     require(
         matches!(applied.final_result(), ActionResult::Success {}) && nearly(placed, expected),
         "Window action did not use shared native resolution.",
@@ -317,26 +312,21 @@ pub(super) fn desktop_and_placement(context: &Context, identity: WindowIdentity)
     let missing = context.request(ActionRequest::new(
         ActionKind::WindowPlacement,
         Some(ActionInput::WindowPlacement(PlacementRequest {
-            placement: Placement::Fill {},
             display: DisplayTarget::DisplayIdentifier {
                 display_identifier: u64::MAX,
             },
-            inset: 0.0,
-            ..placement
+            ..Placement::Fill.into()
         })),
     )?)?;
     require(
         matches!(missing.final_result(), ActionResult::Failure { error } if error.spec().code == ErrorCode::NotFound)
-            && wm::window(identity)?.frame == placed,
+            && owned_window(identity)?.frame()? == placed,
         "Missing display changed the focused window.",
     )?;
     context.require_foreground(identity)?;
     let movement = context.request(ActionRequest::new(
         ActionKind::WindowMove,
-        Some(ActionInput::WindowMove(MoveRequest {
-            direction: CycleDirection::Next,
-            preserves_relative_position: true,
-        })),
+        Some(ActionInput::WindowMove(Direction::Next.into())),
     )?)?;
     require(
         matches!(movement.final_result(), ActionResult::Success {}),
@@ -346,13 +336,13 @@ pub(super) fn desktop_and_placement(context: &Context, identity: WindowIdentity)
 
     keyboard::execute_on_edit(context, identity, "action.window.minimize", None)?;
     let minimized = wait(
-        || wm::window(identity).is_ok_and(|window| window.minimized),
+        || is_minimized(identity) == Some(true),
         "owned focused-window minimization",
     );
     let restored = restore_owned_window(identity);
     minimized.and(restored)?;
     wait(
-        || wm::window(identity).is_ok_and(|window| !window.minimized),
+        || is_minimized(identity) == Some(false),
         "owned minimize fixture recovery",
     )?;
     context.focus(identity)?;
@@ -379,25 +369,20 @@ pub(super) fn close_windows(
         },
         "owned secondary window",
     )?;
-    let filter = WindowFilter {
-        included_window_identifiers: [context.snapshot()?.close_window as u64].into(),
-        ..Default::default()
-    };
-    let candidates = wm::windows_matching(None, Some(&filter), false)?;
-    let [secondary] = candidates.as_slice() else {
-        return Err("Expected exactly one visible owned secondary window.".into());
-    };
-    require(
-        secondary.identity.process == identity.process,
-        "Secondary window must share the owned process.",
-    )?;
+    let handle = context.snapshot()?.close_window as u64;
+    let is_visible =
+        || on_screen_windows().map(|windows| windows.iter().any(|window| window.id == handle));
+    require(is_visible()?, "Expected a visible owned secondary window.")?;
+    // The target opens both windows on one thread.
+    let secondary = WindowIdentity { handle, ..identity };
+    owned_window(secondary)?;
     let preserved_text = context.snapshot()?.text;
 
     context.focus(identity)?;
     let captured =
         ForegroundTarget::capture().ok_or("Cannot capture the owned foreground window.")?;
     context.require_foreground(identity)?;
-    context.focus(secondary.identity)?;
+    context.focus(secondary)?;
     let stale = context.target_action(&captured, "action.window.close", None)?;
     require(
         matches!(stale.final_result(), ActionResult::Failure { error } if error.spec().code == ErrorCode::NativeFailed),
@@ -408,10 +393,10 @@ pub(super) fn close_windows(
         "A stale target requested a close.",
     )?;
 
-    context.focus(secondary.identity)?;
+    context.focus(secondary)?;
     let captured =
         ForegroundTarget::capture().ok_or("Cannot capture the owned secondary window.")?;
-    context.require_foreground(secondary.identity)?;
+    context.require_foreground(secondary)?;
     let close_request = ActionRequest::new(ActionKind::CloseForegroundWindow, None)?;
     // Transfer the target into the queued operation and release the caller's copy.
     let queued = captured.clone();
@@ -433,28 +418,21 @@ pub(super) fn close_windows(
         "owned close refusal",
     )?;
     require(
-        child.try_wait()?.is_none()
-            && wm::window(secondary.identity)?.identity == secondary.identity,
+        child.try_wait()?.is_none() && matches_window(secondary),
         "Refused close must leave its window and process alive.",
     )?;
     require(
         context.snapshot()?.text == preserved_text,
         "Refused close changed owned input.",
     )?;
-    context.focus(secondary.identity)?;
+    context.focus(secondary)?;
     context.effect("action.window.close", None)?;
     wait(
-        || {
-            wm::windows_matching(None, Some(&filter), false).is_ok_and(|windows| {
-                windows
-                    .iter()
-                    .all(|window| window.identity != secondary.identity)
-            })
-        },
+        || is_visible().is_ok_and(|visible| !visible),
         "owned secondary close",
     )?;
     require(
-        child.try_wait()?.is_none() && wm::window(identity)?.identity == identity,
+        child.try_wait()?.is_none() && matches_window(identity),
         "Single-window close must leave the sibling window and process alive.",
     )?;
     require(

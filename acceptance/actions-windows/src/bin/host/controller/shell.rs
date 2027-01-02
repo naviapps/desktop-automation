@@ -10,7 +10,7 @@ use std::{
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
-use window_management::windows as windowing;
+use window_management::on_screen_windows;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
@@ -278,7 +278,7 @@ fn check_launch(context: &Context, child_id: u32) -> Result<()> {
         "Launched process is not the exact owned executable and window",
     )?;
     process.owned = true;
-    windowing::request_close(window)?;
+    owned_window(window)?.close()?;
     require(
         unsafe { WaitForSingleObject(process.handle, 10_000) } == WAIT_OBJECT_0,
         "Owned launched application did not close",
@@ -371,7 +371,27 @@ fn fresh_view(before: &ExistingFrames, owner: WindowIdentity, now: FolderView) -
     }
 }
 
-fn is_folder_window(window: &windowing::WindowSnapshot) -> bool {
+struct FolderWindow {
+    identity: WindowIdentity,
+    title: String,
+}
+
+fn folder_windows() -> std::result::Result<Vec<FolderWindow>, WindowError> {
+    let windows = on_screen_windows()?.into_iter().filter_map(|info| {
+        let window = info.window().ok()?;
+        Some(FolderWindow {
+            identity: WindowIdentity {
+                handle: info.id,
+                process: window.process_id(),
+                thread: window.thread_id(),
+            },
+            title: info.title?,
+        })
+    });
+    Ok(windows.collect())
+}
+
+fn is_folder_window(window: &FolderWindow) -> bool {
     if !matches_window(window.identity) {
         return false;
     }
@@ -387,7 +407,7 @@ fn is_folder_window(window: &windowing::WindowSnapshot) -> bool {
 
 struct OwnedFolder {
     path: PathBuf,
-    selected: Option<(windowing::WindowSnapshot, FolderView)>,
+    selected: Option<(FolderWindow, FolderView)>,
     started: Instant,
     last_request: Option<Instant>,
     attempts: Vec<serde_json::Value>,
@@ -410,7 +430,7 @@ impl OwnedFolder {
         }
         let now = Instant::now();
         self.last_request = Some(now);
-        let result = windowing::request_close(window.identity);
+        let result = owned_window(window.identity).and_then(|window| window.close());
         self.attempts.push(json!({
             "elapsedMilliseconds": now.duration_since(self.started).as_millis(),
             "outcome": result.as_ref().map_or_else(|error| error.to_string(), |_| "queued".into()),
@@ -471,7 +491,7 @@ fn check_folder(context: &Context) -> Result<()> {
         let mut enumeration_error = None;
         wait(
             || {
-                let windows = match windowing::windows() {
+                let windows = match folder_windows() {
                     Ok(windows) => windows,
                     Err(error) => {
                         enumeration_error = Some(error);

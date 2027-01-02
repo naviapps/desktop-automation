@@ -124,3 +124,38 @@ fn catalog_input_descriptors_round_trip_through_the_shared_metadata_codec() {
         assert_eq!(&InputDescriptor::decode(&wire).unwrap(), descriptor);
     }
 }
+
+#[test]
+fn input_values_keep_their_saved_form() {
+    for (shape, saved) in [
+        (InputShape::String, r#""text""#),
+        (
+            InputShape::WindowPlacement,
+            r#"{"placement":{"kind":"fill"},"screen":{"kind":"main"},"area":"visible","inset":8.0}"#,
+        ),
+        (
+            InputShape::WindowPlacement,
+            r#"{"placement":{"kind":"fill"},"screen":{"kind":"main"},"area":"full","inset":0.0,"gap":4.0}"#,
+        ),
+        (
+            InputShape::WindowMove,
+            r#"{"direction":"next","preservesRelativePosition":false}"#,
+        ),
+    ] {
+        let input = ActionInput::decode_value(shape, saved).unwrap();
+        assert_eq!(input.shape(), shape);
+        assert_eq!(input.encode_value(), saved);
+    }
+    for (shape, invalid) in [
+        (InputShape::None, "null"),
+        (InputShape::String, r#""  ""#),
+        (
+            InputShape::WindowPlacement,
+            r#"{"placement":{"kind":"fill"},"display":{"kind":"main"}}"#,
+        ),
+        (InputShape::WindowMove, r#"{"kind":"fill"}"#),
+    ] {
+        let error = ActionInput::decode_value(shape, invalid).unwrap_err();
+        assert_eq!(error.code, CodecErrorCode::InvalidData, "{invalid}");
+    }
+}

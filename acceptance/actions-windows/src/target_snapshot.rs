@@ -1,7 +1,6 @@
 //! Snapshot shared by the owned target and the acceptance controller.
 
 use serde::{Deserialize, Serialize};
-use window_management::windows::WindowIdentity;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -24,6 +23,14 @@ pub struct Snapshot {
     pub selection_start: u32,
     pub selection_end: u32,
     pub edit_focused: bool,
+}
+
+/// What tells a window apart from a later one that gets the same handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowIdentity {
+    pub handle: u64,
+    pub process: u32,
+    pub thread: u32,
 }
 
 impl Snapshot {

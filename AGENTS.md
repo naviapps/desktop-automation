@@ -17,8 +17,9 @@ Use `mise run check`. It lints the code of every platform but tests only the cur
 platforms you ran. Run the programs in [acceptance](acceptance) and the probes in `examples` only in
 an isolated desktop that you own, never on a desktop in use.
 
-Use Git revisions during development. Create version tags and releases only when asked. For a
-release, update the version in `Cargo.toml` and `Cargo.lock`, commit to `main` and push a matching
-tag such as `v0.2.0`. The Release workflow publishes it.
+Use Git revisions during development. Create version tags and releases only when asked. Before a
+release, the `window-management` version in `Cargo.toml` has to be on crates.io. Then update the
+version in `Cargo.toml` and `Cargo.lock`, commit to `main` and push a matching tag such as `v0.2.0`.
+The Release workflow publishes it.
 
 Write maintained code, comments and documentation in English.

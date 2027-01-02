@@ -111,6 +111,7 @@ crate::serde_object::object_serde! {
         /// Moves and resizes the focused window.
         WindowPlacement {
             /// Where to place it.
+            #[serde(with = "crate::saved_placement")]
             request: PlacementRequest,
         },
         /// Moves the focused window to another display.

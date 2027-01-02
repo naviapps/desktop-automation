@@ -1,8 +1,8 @@
 use super::*;
 use std::cell::Cell;
 
-fn identity() -> windowing::WindowIdentity {
-    windowing::WindowIdentity {
+fn identity() -> WindowIdentity {
+    WindowIdentity {
         handle: 1,
         process: 2,
         thread: 3,
@@ -37,17 +37,17 @@ fn an_observed_identity_is_used_without_loading_window_metadata() {
 }
 
 #[test]
-fn absent_and_replaced_foreground_windows_never_receive_an_effect() {
+fn absent_and_protected_foreground_windows_never_receive_an_effect() {
     for (error, expected) in [
         (
-            windowing::Error::Unavailable,
+            Error::WindowNotFound,
             ActionResult::Skipped {
                 skip_reason: SkipReason::NoFocusedWindow,
             },
         ),
         (
-            windowing::Error::TargetChanged,
-            window_failure(windowing::Error::TargetChanged),
+            Error::PermissionDenied,
+            window_failure(Error::PermissionDenied),
         ),
     ] {
         assert_eq!(
@@ -63,7 +63,7 @@ fn absent_and_replaced_foreground_windows_never_receive_an_effect() {
 
 #[test]
 fn cancellation_takes_precedence_over_a_query_error() {
-    for error in [windowing::Error::Unavailable, windowing::Error::Native(5)] {
+    for error in [Error::WindowNotFound, Error::PermissionDenied] {
         let cancelled = AtomicBool::new(false);
         let result = foreground_window_effect(
             &cancelled,
@@ -98,16 +98,16 @@ fn queued_target_rejects_replaced_handle_process_and_thread_before_an_effect() {
     let application = application();
     let window = identity();
     for changed in [
-        Err(windowing::Error::Unavailable),
-        Ok(windowing::WindowIdentity {
+        Err(Error::WindowNotFound),
+        Ok(WindowIdentity {
             handle: 4,
             ..window
         }),
-        Ok(windowing::WindowIdentity {
+        Ok(WindowIdentity {
             process: 4,
             ..window
         }),
-        Ok(windowing::WindowIdentity {
+        Ok(WindowIdentity {
             thread: 4,
             ..window
         }),
@@ -141,7 +141,7 @@ fn process_lookup_cannot_silently_retarget_a_queued_effect() {
             Ok(if samples.get() == 1 {
                 window
             } else {
-                windowing::WindowIdentity {
+                WindowIdentity {
                     handle: 4,
                     ..window
                 }
@@ -168,7 +168,7 @@ fn target_guard_preserves_cancellation_over_lookup_and_identity_failures() {
         },
         || {
             cancelled.store(true, Ordering::Release);
-            Err(windowing::Error::Unavailable)
+            Err(Error::WindowNotFound)
         },
         |_| panic!("Cancelled foreground must not query process metadata"),
     );

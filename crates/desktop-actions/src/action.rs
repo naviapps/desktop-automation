@@ -1,5 +1,5 @@
 use crate::serde_object::present;
-use crate::{ActionKind, InputShape};
+use crate::{ActionKind, InputShape, saved_placement};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::value::RawValue;
 use std::borrow::Borrow;
@@ -23,7 +23,7 @@ crate::serde_object::object_serde! {
         /// Text, such as a URL, path, application, shortcut name or key combination.
         String(String),
         /// Where to place the focused window.
-        WindowPlacement(PlacementRequest),
+        WindowPlacement(#[serde(with = "saved_placement")] PlacementRequest),
         /// How to move the focused window to another display.
         WindowMove(MoveRequest),
     }
@@ -34,6 +34,25 @@ impl ActionInput {
         serde_json::from_slice::<Self>(data)
             .map_err(CodecError::json)?
             .normalized()
+    }
+
+    /// Reads and normalizes the JSON value that an action stores as its `input`.
+    pub fn decode_value(shape: InputShape, data: &str) -> Result<Self, CodecError> {
+        match shape {
+            InputShape::None => return Err(CodecError::invalid("The action takes no input.")),
+            InputShape::String => serde_json::from_str(data).map(Self::String),
+            InputShape::WindowPlacement => {
+                saved_placement::from_str(data).map(Self::WindowPlacement)
+            }
+            InputShape::WindowMove => serde_json::from_str(data).map(Self::WindowMove),
+        }
+        .map_err(CodecError::json)?
+        .normalized()
+    }
+
+    /// Writes the JSON value that an action stores as its `input`.
+    pub fn encode_value(&self) -> String {
+        serde_json::to_string(&Value(self)).expect("finite input")
     }
 
     /// The shape of this input.
@@ -115,15 +134,9 @@ impl ActionRequest {
             })?;
         let input = match (descriptor.input_descriptor.shape, raw.input) {
             (InputShape::None, None) => None,
-            (InputShape::String, Some(value)) => Some(ActionInput::String(
-                serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
-            )),
-            (InputShape::WindowPlacement, Some(value)) => Some(ActionInput::WindowPlacement(
-                serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
-            )),
-            (InputShape::WindowMove, Some(value)) => Some(ActionInput::WindowMove(
-                serde_json::from_str(value.borrow().get()).map_err(CodecError::json)?,
-            )),
+            (shape, Some(value)) if shape != InputShape::None => {
+                Some(ActionInput::decode_value(shape, value.borrow().get())?)
+            }
             _ => {
                 return Err(CodecError::invalid(
                     "Required input is missing or unexpected input is present.",
@@ -132,7 +145,7 @@ impl ActionRequest {
         };
         Ok(Self {
             kind: descriptor.name,
-            input: input.map(ActionInput::normalized).transpose()?,
+            input,
         })
     }
     /// Writes the request as JSON without a version envelope.
@@ -175,13 +188,23 @@ impl Serialize for ActionRequest {
         let mut s = serializer
             .serialize_struct("ActionRequest", if self.input.is_some() { 2 } else { 1 })?;
         s.serialize_field("kind", &self.kind.descriptor().identifier)?;
-        match &self.input {
-            None => (),
-            Some(ActionInput::String(v)) => s.serialize_field("input", v)?,
-            Some(ActionInput::WindowPlacement(v)) => s.serialize_field("input", v)?,
-            Some(ActionInput::WindowMove(v)) => s.serialize_field("input", v)?,
+        if let Some(input) = &self.input {
+            s.serialize_field("input", &Value(input))?;
         }
         s.end()
+    }
+}
+
+/// An input without its shape.
+struct Value<'a>(&'a ActionInput);
+
+impl Serialize for Value<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            ActionInput::String(value) => value.serialize(serializer),
+            ActionInput::WindowPlacement(value) => saved_placement::serialize(value, serializer),
+            ActionInput::WindowMove(value) => value.serialize(serializer),
+        }
     }
 }
 impl<'de> Deserialize<'de> for ActionRequest {

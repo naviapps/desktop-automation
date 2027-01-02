@@ -6,10 +6,11 @@ Rust crates for automating the desktop on macOS and Windows.
 | --------------------------------------------------- | ------------------------------------------------------------- |
 | [desktop-actions](crates/desktop-actions)           | Validate, save and run actions such as shortcuts and launches |
 | [desktop-applications](crates/desktop-applications) | Find, observe, open and control applications                  |
-| [window-management](crates/window-management)       | Find, place and move windows                                  |
 
 Each crate works on its own. The data types and planning functions run on any platform and need no
 desktop. The `native` feature adds the `macos` and `windows` modules, which do the work.
+
+Window actions use the [window-management](https://github.com/naviapps/window-management) crate.
 
 The crates never ask for a permission. On macOS, controlling windows and sending keys need the
 Accessibility permission, which your application requests. The

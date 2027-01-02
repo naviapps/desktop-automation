@@ -10,6 +10,7 @@ mod keyboard;
 pub mod macos;
 mod plan;
 mod result;
+mod saved_placement;
 mod sequence;
 mod serde_object;
 mod system_key;
@@ -38,7 +39,7 @@ pub use system_key::SystemKey;
 
 pub use text_input::{TextInputEvaluation, TextInputIssue, evaluate_text_input};
 
-/// WindowManagement values used by action inputs and plans.
+/// Values of `window-management` used by action inputs and plans.
 pub use window_management::{
-    CycleDirection, DisplayArea, DisplayTarget, MoveRequest, Placement, PlacementRequest,
+    Direction, DisplayArea, DisplayTarget, MoveRequest, Placement, PlacementRequest,
 };

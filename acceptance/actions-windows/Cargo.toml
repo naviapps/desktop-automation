@@ -21,7 +21,7 @@ gdi-capture = "0.1.0"
 png = "0.18.1"
 serde.workspace = true
 serde_json.workspace = true
-window-management = { workspace = true, features = ["native"] }
+window-management.workspace = true
 windows-sys = { workspace = true, features = [
   "Wdk_System_SystemServices",
   "Win32_Foundation",

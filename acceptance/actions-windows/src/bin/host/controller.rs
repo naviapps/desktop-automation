@@ -8,7 +8,7 @@ use desktop_actions::windows::{ForegroundTarget, execute};
 use desktop_actions::{
     ActionExecutionReport, ActionInput, ActionKind, ActionRequest, ActionResult,
 };
-use desktop_actions_windows_acceptance::target_snapshot::Snapshot;
+use desktop_actions_windows_acceptance::target_snapshot::{Snapshot, WindowIdentity};
 use pipe::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -22,7 +22,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use window_management::windows::WindowIdentity;
+use window_management::{Error as WindowError, Window};
 use windows_sys::{
     Wdk::System::SystemServices::RtlGetVersion,
     Win32::{
@@ -189,9 +189,16 @@ impl Context {
 }
 
 fn matches_window(identity: WindowIdentity) -> bool {
-    let mut process = 0;
-    let thread = unsafe { GetWindowThreadProcessId(identity.handle as HWND, &mut process) };
-    process == identity.process && thread != 0 && thread == identity.thread
+    owned_window(identity).is_ok()
+}
+
+fn owned_window(identity: WindowIdentity) -> std::result::Result<Window, WindowError> {
+    let window = Window::from_handle(identity.handle as isize)?;
+    if window.process_id() == identity.process && window.thread_id() == identity.thread {
+        Ok(window)
+    } else {
+        Err(WindowError::WindowNotFound)
+    }
 }
 
 fn wait(mut check: impl FnMut() -> bool, label: &str) -> Result<()> {

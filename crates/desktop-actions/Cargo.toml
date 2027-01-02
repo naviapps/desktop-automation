@@ -19,7 +19,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 native = [
   "desktop-applications/native",
-  "window-management/native",
   "dep:dispatch2",
   "dep:libc",
   "dep:nix",
@@ -37,7 +36,7 @@ desktop-applications = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
 url = "2"
-window-management.workspace = true
+window-management = { workspace = true, features = ["serde"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true, optional = true }

@@ -8,10 +8,7 @@ use crate::macos::{
 use crate::{DisplayTarget, Method, Permission, PlacementRequest};
 use objc2::MainThreadMarker;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use window_management::{
-    DisplayFallback,
-    macos::{AXError, place_focused_window},
-};
+use window_management::{Error, Window};
 
 pub(crate) mod application;
 mod workspace;
@@ -34,9 +31,11 @@ impl ActionRun {
         id: u64,
         check: Option<&dyn Fn() -> bool>,
     ) -> Result<(), DispatchError> {
-        self.perform_native_step(id, check, |main, request| {
-            place_focused_window(main, *request, DisplayFallback::None)
-                .map_or_else(map_placement_error, |()| ActionResult::success())
+        self.perform_native_step(id, check, |_, request| {
+            window_result(
+                Window::focused().and_then(|window| window.place(*request)),
+                Some(request.display),
+            )
         })
     }
 
@@ -123,7 +122,10 @@ fn execute(
             check,
         ),
         Method::WindowPlacement { request } => place(require_main(), &request),
-        _ => execute_window(require_main(), method),
+        _ => {
+            require_main();
+            window_result(control_focused_window(method), None)
+        }
     }
 }
 
@@ -135,112 +137,41 @@ fn posting_result(posted: bool, message: &str) -> ActionResult {
     }
 }
 
-fn execute_window(main: MainThreadMarker, method: Method) -> ActionResult {
-    use WindowCommand::{Close, Minimize, ToggleFullScreen};
-    use window_management::macos::{WindowCommand, control_focused_window, move_focused_window};
-
-    let command = |command, operation| {
-        control_focused_window(main, command)
-            .map_err(|error| map_accessibility_error(operation, error))
-    };
+fn control_focused_window(method: Method) -> Result<(), Error> {
+    let window = Window::focused()?;
     match method {
-        Method::WindowMove { request } => {
-            move_focused_window(main, request, DisplayFallback::None).map_err(map_placement_error)
-        }
-        Method::WindowClose {} => command(Close, "requestClose"),
-        Method::WindowMinimize {} => command(Minimize, "setMinimized"),
-        Method::WindowToggleFullScreen {} => command(ToggleFullScreen, "setFullScreen"),
+        Method::WindowMove { request } => window.move_to_display(request),
+        Method::WindowClose {} => window.close(),
+        Method::WindowMinimize {} => window.set_minimized(true),
+        Method::WindowToggleFullScreen {} => window.set_full_screen(!window.is_full_screen()?),
         _ => unreachable!("only focused window methods are admitted"),
     }
-    .map_or_else(|error| error, |()| ActionResult::success())
 }
 
-fn map_placement_error(error: window_management::macos::PlacementError) -> ActionResult {
-    use window_management::macos::PlacementError;
-
-    let (operation, error) = match error {
-        PlacementError::ReadFrame(error) => ("readFrame", error),
-        PlacementError::SetFrame(error) => ("setFrame", error),
-        PlacementError::DisplayNotFound(target) => {
-            let screen = match target {
-                DisplayTarget::Main {} => "main".into(),
-                DisplayTarget::ContainingWindow {} => "containingWindow".into(),
-                DisplayTarget::Point { x, y } => format!("point(({x:?}, {y:?}))"),
-                DisplayTarget::DisplayIdentifier { display_identifier } => {
-                    format!("displayIdentifier({display_identifier})")
-                }
-                DisplayTarget::OrderedIndex { ordered_index } => {
-                    format!("orderedIndex({ordered_index})")
-                }
-            };
-            return failure(
-                ErrorCode::NotFound,
-                format!("Window screen not found: {screen}"),
-                None,
-            );
-        }
-    };
-    map_accessibility_error(operation, error)
-}
-
-fn map_accessibility_error(
-    operation: &str,
-    error: window_management::macos::AccessibilityError,
-) -> ActionResult {
-    use crate::SkipReason;
-    use window_management::macos::AccessibilityError;
-
-    match error {
-        AccessibilityError::AccessibilityNotTrusted => failure(
+fn window_result(result: Result<(), Error>, display: Option<DisplayTarget>) -> ActionResult {
+    match result {
+        Ok(()) => ActionResult::success(),
+        Err(Error::PermissionDenied) => failure(
             ErrorCode::PermissionDenied,
             "",
             Some(Permission::Accessibility),
         ),
-        AccessibilityError::ApplicationUnavailable | AccessibilityError::WindowUnavailable => {
-            ActionResult::Skipped {
-                skip_reason: SkipReason::NoFocusedWindow,
-            }
-        }
-        AccessibilityError::InvalidAccessibilityValue => windowing_failure(format_args!(
-            "invalid Accessibility window value during {operation}"
-        )),
-        AccessibilityError::UnsupportedOperation => windowing_failure(format_args!(
-            "unsupported Accessibility window operation: {operation}"
-        )),
-        AccessibilityError::Native(status) => windowing_failure(format_args!(
-            "Accessibility window operation failed: {operation}: {}",
-            accessibility_status(status)
-        )),
-    }
-}
-
-fn windowing_failure(reason: impl std::fmt::Display) -> ActionResult {
-    failure(
-        ErrorCode::InternalError,
-        format!("Focused-window action failed: {reason}"),
-        None,
-    )
-}
-
-fn accessibility_status(status: AXError) -> &'static str {
-    match status {
-        AXError::Success => "unexpectedSuccess",
-        AXError::Failure => "failure",
-        AXError::IllegalArgument => "illegalArgument",
-        AXError::InvalidUIElement => "invalidUIElement",
-        AXError::InvalidUIElementObserver => "invalidUIElementObserver",
-        AXError::CannotComplete => "cannotComplete",
-        AXError::AttributeUnsupported => "attributeUnsupported",
-        AXError::ActionUnsupported => "actionUnsupported",
-        AXError::NotificationUnsupported => "notificationUnsupported",
-        AXError::NotImplemented => "notImplemented",
-        AXError::NotificationAlreadyRegistered => "notificationAlreadyRegistered",
-        AXError::NotificationNotRegistered => "notificationNotRegistered",
-        AXError::APIDisabled => "apiDisabled",
-        AXError::NoValue => "noValue",
-        AXError::ParameterizedAttributeUnsupported => "parameterizedAttributeUnsupported",
-        AXError::NotEnoughPrecision => "notEnoughPrecision",
-        _ => "unrecognizedAXError",
+        Err(Error::WindowNotFound) => ActionResult::Skipped {
+            skip_reason: crate::SkipReason::NoFocusedWindow,
+        },
+        Err(Error::DisplayNotFound) => failure(
+            ErrorCode::NotFound,
+            match display {
+                Some(display) => format!("Window display not found: {display:?}"),
+                None => "Window display not found".into(),
+            },
+            None,
+        ),
+        Err(error) => failure(
+            ErrorCode::InternalError,
+            format!("Focused-window action failed: {error}"),
+            None,
+        ),
     }
 }
 
@@ -542,89 +473,41 @@ mod tests {
     }
 
     #[test]
-    fn placement_failures_retain_result_categories_and_native_operation() {
-        use window_management::macos::{AccessibilityError, PlacementError};
-
-        assert_eq!(
-            map_placement_error(PlacementError::ReadFrame(
-                AccessibilityError::AccessibilityNotTrusted
-            )),
-            failure(
-                ErrorCode::PermissionDenied,
-                "",
-                Some(Permission::Accessibility)
-            )
-        );
-        assert_eq!(
-            map_placement_error(PlacementError::SetFrame(
-                AccessibilityError::WindowUnavailable
-            )),
-            ActionResult::Skipped {
-                skip_reason: SkipReason::NoFocusedWindow
-            }
-        );
-        assert_eq!(
-            map_placement_error(PlacementError::ReadFrame(
-                AccessibilityError::InvalidAccessibilityValue
-            )),
-            failure(
-                ErrorCode::InternalError,
-                "Focused-window action failed: invalid Accessibility window value during readFrame",
-                None
-            )
-        );
-        assert_eq!(
-            map_placement_error(PlacementError::SetFrame(AccessibilityError::Native(
-                AXError::AttributeUnsupported
-            ))),
-            failure(
-                ErrorCode::InternalError,
-                "Focused-window action failed: Accessibility window operation failed: setFrame: attributeUnsupported",
-                None
-            )
-        );
-    }
-
-    #[test]
-    fn command_failures_retain_result_categories_and_operation() {
-        use window_management::macos::AccessibilityError;
-
-        for operation in ["requestClose", "setMinimized", "setFullScreen"] {
-            assert_eq!(
-                map_accessibility_error(operation, AccessibilityError::AccessibilityNotTrusted),
+    fn window_errors_keep_their_result_categories() {
+        for (error, expected) in [
+            (
+                Error::PermissionDenied,
                 failure(
                     ErrorCode::PermissionDenied,
                     "",
-                    Some(Permission::Accessibility)
+                    Some(Permission::Accessibility),
                 ),
-            );
-            assert_eq!(
-                map_accessibility_error(operation, AccessibilityError::ApplicationUnavailable),
+            ),
+            (
+                Error::WindowNotFound,
                 ActionResult::Skipped {
-                    skip_reason: SkipReason::NoFocusedWindow
+                    skip_reason: SkipReason::NoFocusedWindow,
                 },
-            );
-            assert_eq!(
-                map_accessibility_error(operation, AccessibilityError::UnsupportedOperation),
-                windowing_failure(format_args!(
-                    "unsupported Accessibility window operation: {operation}"
-                )),
-            );
-            assert_eq!(
-                map_accessibility_error(operation, AccessibilityError::InvalidAccessibilityValue),
-                windowing_failure(format_args!(
-                    "invalid Accessibility window value during {operation}"
-                )),
-            );
-            assert_eq!(
-                map_accessibility_error(
-                    operation,
-                    AccessibilityError::Native(AXError::CannotComplete)
+            ),
+            (
+                Error::DisplayNotFound,
+                failure(
+                    ErrorCode::NotFound,
+                    "Window display not found: OrderedIndex { ordered_index: 2 }",
+                    None,
                 ),
-                windowing_failure(format_args!(
-                    "Accessibility window operation failed: {operation}: cannotComplete"
-                )),
-            );
+            ),
+            (
+                Error::System(-25205),
+                failure(
+                    ErrorCode::InternalError,
+                    "Focused-window action failed: the system returned error -25205",
+                    None,
+                ),
+            ),
+        ] {
+            let display = Some(DisplayTarget::OrderedIndex { ordered_index: 2 });
+            assert_eq!(window_result(Err(error), display), expected);
         }
     }
 }

@@ -27,5 +27,5 @@ description = "Check the license notices of the macOS dependencies"
 tools."cargo:cargo-license-notices" = "0.1.1"
 run = [
   "cargo fetch --locked",
-  "cargo-license-notices check --package desktop-actions --package desktop-applications --package window-management --features desktop-actions/native,desktop-applications/native,window-management/native --target aarch64-apple-darwin --target x86_64-apple-darwin --supplements legal/registry-supplements",
+  "cargo-license-notices check --package desktop-actions --package desktop-applications --features desktop-actions/native,desktop-applications/native --target aarch64-apple-darwin --target x86_64-apple-darwin --supplements legal/registry-supplements",
 ]

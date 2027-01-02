@@ -51,7 +51,7 @@ jobs:
         uses: rust-lang/crates-io-auth-action@v1.0.6
       - name: Publish to crates.io
         if: github.event_name == 'push'
-        run: mise exec -- cargo publish --locked --package window-management --package desktop-applications --package desktop-actions --all-features
+        run: mise exec -- cargo publish --locked --package desktop-applications --package desktop-actions --all-features
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
@@ -74,5 +74,5 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes \
-            --notes "Crates: [desktop-actions](https://docs.rs/desktop-actions/$version), [desktop-applications](https://docs.rs/desktop-applications/$version) and [window-management](https://docs.rs/window-management/$version)." \
+            --notes "Crates: [desktop-actions](https://docs.rs/desktop-actions/$version) and [desktop-applications](https://docs.rs/desktop-applications/$version)." \
             "${args[@]}"

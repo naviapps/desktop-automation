@@ -627,8 +627,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "window-management"
 version = "0.1.0"
+source = "git+https://github.com/naviapps/window-management.git?rev=613101e13d2fbb4a2c0de6036a199cc1b47a2b50#613101e13d2fbb4a2c0de6036a199cc1b47a2b50"
 dependencies = [
- "dispatch2",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",
@@ -636,7 +637,6 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "serde",
- "serde_json",
  "windows-sys",
 ]
 
